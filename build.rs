@@ -2,7 +2,29 @@
 
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+fn bake_stellate(manifest: &Path, out: &Path) {
+    let path = manifest.join("weights/stellate_v1.bin");
+    println!("cargo:rerun-if-changed={}", path.display());
+    let (size, payload) = if path.is_file() {
+        let size = fs::metadata(&path).unwrap().len();
+        (
+            size,
+            r#"*include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/weights/stellate_v1.bin"))"#,
+        )
+    } else {
+        (0, "[]")
+    };
+    fs::write(
+        out.join("stellate_model.rs"),
+        format!(
+            "#[repr(align(64))]\nstruct AlignedStellateBytes([u8; {size}]);\n\
+         static STELLATE_BAKED_BYTES: AlignedStellateBytes = AlignedStellateBytes({payload});\n"
+        ),
+    )
+    .unwrap();
+}
 
 fn main() {
     println!("cargo:rerun-if-env-changed=VISERS_NANO_WEIGHTS");
@@ -10,6 +32,7 @@ fn main() {
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    bake_stellate(&manifest_dir, &out_dir);
     let default_weights = manifest_dir.join("weights/nano_v1.bin");
     println!("cargo:rerun-if-changed={}", default_weights.display());
 

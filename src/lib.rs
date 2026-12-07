@@ -25,6 +25,12 @@ pub mod image_io;
 mod metrics;
 mod pool;
 mod scalar;
+mod stellate;
+
+pub use stellate::{
+    encode_stellate_single_rgb, StellateEncoder, StellateOutputs, StellateWorkspace,
+    STELLATE_BAKED_AVAILABLE, STELLATE_BAKED_BYTES_LEN,
+};
 
 #[cfg(feature = "image-files")]
 pub use image_io::{encode, encode_into, encode_single, encode_with_options, ImageInput};
