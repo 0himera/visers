@@ -17,6 +17,18 @@ FIXTURES = ROOT / "tests/fixtures/stellate"
 OUTPUTS = ("z", "z_inv", "z_eq", "z_style", "tokens")
 
 
+def check_graph(model):
+    assert [(f["num_chs"], f["reduction"]) for f in model.backbone.feature_info.get_dicts()] == [
+        (24, 4), (48, 8), (96, 16), (192, 32),
+    ]
+    assert list(model.backbone.return_layers) == [f"stages_{i}" for i in range(4)]
+    assert isinstance(model.backbone.stem_1, nn.ReLU6)
+    assert model.last_hw == (4, 4) and model.mix_weights == (0.65, 0.175, 0.175)
+    assert model.style_norm.normalized_shape == (336,) and model.style_norm.eps == 1e-5
+    for head in (model.eq_head, model.style_head):
+        assert isinstance(head[1], nn.GELU) and head[1].approximate == "none"
+
+
 def layers(model):
     yield model.backbone.stem_0.conv
     for i, depth in enumerate((2, 2, 8, 3)):
@@ -58,7 +70,8 @@ def pack(model, audit_w8):
         decoded = (q.float() * scale).T
         if isinstance(layer, nn.Conv2d):
             decoded = decoded.reshape(co, k, k, ci // groups).permute(0, 3, 1, 2)
-        assert torch.equal(decoded, oracle.weight) and torch.equal(layer.bias, oracle.bias)
+        torch.testing.assert_close(decoded, oracle.weight, rtol=0, atol=0)
+        torch.testing.assert_close(layer.bias, oracle.bias, rtol=0, atol=0)
         stream.write(struct.pack("<4H", ci, co, k, groups))
         write_f32(stream, scale)
         write_f32(stream, layer.bias)
@@ -89,7 +102,7 @@ def save_reference(name, outputs):
                 write_f32(stream, outputs[key][i])
 
 
-def verify_retrieval(source, models):
+def verify_retrieval(source, models, include_native):
     from forge.lab.eval_suite import encode_rgb_indices
     from forge.v6_metrics import evaluate
 
@@ -99,12 +112,37 @@ def verify_retrieval(source, models):
     ids = np.array([i for i, row in enumerate(manifest) if row["split"] == "test"])
     rows = [manifest[i] for i in ids]
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    for name, model in models.items():
-        embeddings = encode_rgb_indices(model.to(device), rgb, ids, keys=("z", "z_inv"))
+
+    def score(name, embeddings):
+        scores = {}
         for key, matrix in embeddings.items():
             res = evaluate(matrix, rows, "test")
-            print(f"{len(rows)} test images {name} {key} selection_score={res['selection_score']:.9f}",
-                  flush=True)
+            scores[key] = res["selection_score"]
+            print(f"{len(rows)} test images {name} {key} selection_score={scores[key]:.9f}", flush=True)
+        return scores
+
+    results = {}
+    for name, model in models.items():
+        embeddings = encode_rgb_indices(model.to(device), rgb, ids, keys=("z", "z_inv"))
+        results[name] = score(name, embeddings)
+
+    if include_native:
+        from visers import stellate
+
+        # P6 transports the canonical bytes losslessly through the installed wheel.
+        embeddings = {k: np.empty((len(ids), d), np.float32) for k, d in (("z", 256), ("z_inv", 128))}
+        for start in range(0, len(ids), 256):
+            chunk = ids[start:start + 256]
+            frames = [b"P6\n128 128\n255\n" + rgb[i].tobytes() for i in chunk]
+            fields = stellate.encode(frames, jobs=6)
+            for k, matrix in embeddings.items():
+                matrix[start:start + len(chunk)] = fields[k]
+        results["rust"] = score("rust", embeddings)
+
+    for name in results.keys() - {"fp32"}:
+        for key, baseline in results["fp32"].items():
+            if results[name][key] < baseline:
+                raise ValueError(f"{name} {key} held-out selection score fell below FP32")
 
 
 @torch.inference_mode()
@@ -112,6 +150,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--visers", type=Path, default=ROOT.parent / "visers")
     parser.add_argument("--verify-test", action="store_true", help="rerun held-out v6 retrieval")
+    parser.add_argument("--verify-native", action="store_true",
+                        help="include the installed visers.stellate wheel in the held-out comparison")
     args = parser.parse_args()
     sys.path.insert(0, str(args.visers.resolve() / "forge"))
     from forge.lab.models import StarFactoredNano
@@ -123,6 +163,7 @@ def main():
     state = torch.load(checkpoint, map_location="cpu", weights_only=True)
     assert state["arch"] == "star"
     model.load_state_dict(state["model"], strict=True)
+    check_graph(model)
     folded = copy.deepcopy(model)
     fold_all_bn(folded)
     assert not any(isinstance(m, nn.BatchNorm2d) for m in folded.modules())
@@ -140,8 +181,8 @@ def main():
     save_reference("fp32", fp)
     save_reference("w8", w8)
     print(f"{len(list(layers(folded)))} W8 tensors equal the audit model, {len(payload)} bytes", flush=True)
-    if args.verify_test:
-        verify_retrieval(args.visers, {"fp32": model, "w8": audit_w8})
+    if args.verify_test or args.verify_native:
+        verify_retrieval(args.visers, {"fp32": model, "w8": audit_w8}, args.verify_native)
 
 
 if __name__ == "__main__":

@@ -32,9 +32,9 @@ pub(super) fn pool_previous(map: &[f32], dst: &mut [[f32; 291]; 16]) {
     // Adaptive average pool 8×8 -> 4×4 consists of disjoint 2×2 windows.
     for (i, token) in dst.iter_mut().enumerate() {
         let top_left = (i / 4 * 2 * 8 + i % 4 * 2) * 96;
-        for c in 0..96 {
+        for (c, value) in token[..96].iter_mut().enumerate() {
             let j = top_left + c;
-            token[c] = (map[j] + map[j + 96] + map[j + 8 * 96] + map[j + 9 * 96]) * 0.25;
+            *value = (map[j] + map[j + 96] + map[j + 8 * 96] + map[j + 9 * 96]) * 0.25;
         }
     }
 }
