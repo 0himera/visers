@@ -115,6 +115,8 @@ impl StellateEncoder {
             eq: [r.dense(256, 128)?, r.dense(128, 64)?],
             norm_weight: r.floats(336)?,
             norm_bias: r.floats(336)?,
+            #[cfg(all(feature = "simd", target_arch = "x86_64"))]
+            use_avx2: is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma"),
         };
         if !r.0.is_empty() {
             return Err("trailing VST1 data");

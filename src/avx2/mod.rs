@@ -14,13 +14,13 @@ use crate::{
     OFF_RGB_STRIP, OFF_SKIP, OFF_STEM_RING,
 };
 
-struct FtzDazGuard {
+pub(crate) struct FtzDazGuard {
     saved_mxcsr: u32,
 }
 
 impl FtzDazGuard {
     #[inline(always)]
-    unsafe fn new() -> Self {
+    pub(crate) unsafe fn new() -> Self {
         let mut saved_mxcsr = 0u32;
         core::arch::asm!(
             "stmxcsr [{ptr}]",

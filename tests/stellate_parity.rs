@@ -103,6 +103,10 @@ fn pytorch_and_rust_all_heads() {
             compare(error, a, b);
         }
     }
+    #[cfg(all(feature = "simd", target_arch = "x86_64"))]
+    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+        assert_eq!(model.backend(), "avx2+fma");
+    }
     println!("backend {}", model.backend());
     for (i, (name, row)) in [
         "fp32/w8",
@@ -116,15 +120,21 @@ fn pytorch_and_rust_all_heads() {
     .zip(errors)
     .enumerate()
     {
-        for (field, e) in FIELDS.iter().zip(row) {
+        for (j, (field, e)) in FIELDS.iter().zip(row).enumerate() {
             println!(
                 "{name:14} {field:8} min_cos={:.12} max_abs={:.9e}",
                 e.min_cos, e.max_abs
             );
             let (cos, abs) = if i < 3 {
-                (0.997, 0.022)
+                [
+                    (0.9993, 0.012),
+                    (0.9992, 0.015),
+                    (0.99985, 0.005),
+                    (0.999, 0.017),
+                    (0.9973, 0.021),
+                ][j]
             } else {
-                (0.99999999, 2e-5)
+                (0.99999999995, 2e-6)
             };
             assert!(e.min_cos > cos && e.max_abs < abs, "{name} {field}");
         }

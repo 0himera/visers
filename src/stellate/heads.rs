@@ -135,3 +135,19 @@ impl StellateEncoder {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spatial_moments_use_population_variance_and_stabilize_constant_channels() {
+        let map = [4.0, 100000.0, 4.0, 100002.0, 4.0, 100004.0, 4.0, 100006.0];
+        let mut out = [0.0; 4];
+        moments(&map, 2, &mut out);
+        assert_eq!(
+            out,
+            [4.0, 100003.0, 1e-5_f32.sqrt(), (5.0_f32 + 1e-5).sqrt()]
+        );
+    }
+}

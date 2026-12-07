@@ -1,4 +1,6 @@
 //! Fixed 128×128 inference graph for the trained StarFactoredNano.
+#[cfg(all(feature = "simd", target_arch = "x86_64"))]
+mod avx2;
 mod heads;
 mod scalar;
 mod weights;
@@ -82,6 +84,8 @@ pub struct StellateEncoder {
     eq: [Layer; 2],
     norm_weight: AlignedF32,
     norm_bias: AlignedF32,
+    #[cfg(all(feature = "simd", target_arch = "x86_64"))]
+    use_avx2: bool,
 }
 
 trait Kernels {
@@ -115,6 +119,10 @@ impl StellateEncoder {
     }
 
     pub fn backend(&self) -> &'static str {
+        #[cfg(all(feature = "simd", target_arch = "x86_64"))]
+        if self.use_avx2 {
+            return "avx2+fma";
+        }
         "scalar"
     }
 
@@ -125,6 +133,16 @@ impl StellateEncoder {
         ws: &mut StellateWorkspace,
         out: &mut StellateOutputs,
     ) -> Result<(), &'static str> {
+        #[cfg(all(feature = "simd", target_arch = "x86_64"))]
+        if self.use_avx2 {
+            if rgb.len() != RGB_BYTES {
+                return Err("stellate-v1 expects 128x128x3 RGB bytes");
+            }
+            // SAFETY: from_bytes checked CPU support and validated the complete graph.
+            let _guard = unsafe { crate::avx2::FtzDazGuard::new() };
+            self.run::<avx2::Avx2>(rgb, ws, out);
+            return Ok(());
+        }
         self.encode_rgb_scalar(rgb, ws, out)
     }
 

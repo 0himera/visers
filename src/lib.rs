@@ -35,7 +35,7 @@ pub use stellate::{
 #[cfg(feature = "image-files")]
 pub use image_io::{encode, encode_into, encode_single, encode_with_options, ImageInput};
 pub use metrics::{distance, similarity};
-pub use pool::NanoSpinPool;
+pub use pool::{NanoSpinPool, StellateSpinPool};
 
 pub const RGB_SIDE: usize = 128;
 pub const RGB_BYTES: usize = RGB_SIDE * RGB_SIDE * 3;
