@@ -9,16 +9,17 @@ mod resize;
 mod webp;
 
 pub use api::{
-    encode, encode_into, encode_single, encode_with_options, ImageBatchError, ImageInput,
+    encode, encode_into, encode_single, encode_stellate_single, encode_stellate_with_options,
+    encode_with_options, ImageBatchError, ImageInput,
 };
-pub use batch::{encode_files, FileEmbedding};
+pub use batch::{encode_files, encode_stellate_files, FileEmbedding, StellateFileEmbedding};
 
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::{NanoEncoder, NanoWorkspace};
+use crate::{NanoEncoder, NanoWorkspace, StellateEncoder, StellateOutputs, StellateWorkspace};
 
 /// Select the image preprocessing used before the Nano model.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,12 +61,21 @@ pub enum ImageError {
 /// A reusable file/bytes-to-embedding pipeline. Give each concurrent worker its own instance.
 pub struct ImagePipeline<'a> {
     encoded: Vec<u8>,
-    frame: FrameEncoder<'a>,
-}
-
-struct FrameEncoder<'a> {
     encoder: &'a NanoEncoder,
     workspace: NanoWorkspace,
+    frame: Preprocessor,
+}
+
+/// File and encoded-byte inference with all five Stellate outputs.
+pub struct StellateImagePipeline<'a> {
+    encoded: Vec<u8>,
+    encoder: &'a StellateEncoder,
+    workspace: StellateWorkspace,
+    frame: Preprocessor,
+}
+
+#[derive(Default)]
+struct Preprocessor {
     decoder: decode::Decoder,
     thumbnail: resize::Thumbnail,
     oriented: Vec<u8>,
@@ -76,32 +86,68 @@ impl NanoEncoder {
     pub fn image_pipeline(&self, mode: DecodeMode) -> ImagePipeline<'_> {
         ImagePipeline {
             encoded: Vec::new(),
-            frame: FrameEncoder {
-                encoder: self,
-                workspace: self.workspace(),
-                decoder: decode::Decoder::default(),
-                thumbnail: resize::Thumbnail::default(),
-                oriented: Vec::new(),
+            encoder: self,
+            workspace: self.workspace(),
+            frame: Preprocessor {
                 mode,
+                ..Default::default()
             },
         }
     }
 }
 
+impl StellateEncoder {
+    pub fn image_pipeline(&self, mode: DecodeMode) -> StellateImagePipeline<'_> {
+        StellateImagePipeline {
+            encoded: Vec::new(),
+            encoder: self,
+            workspace: self.workspace(),
+            frame: Preprocessor {
+                mode,
+                ..Default::default()
+            },
+        }
+    }
+}
+
+impl<'a> ImageInput<'a> {
+    fn read(self, buf: &'a mut Vec<u8>) -> Result<(&'a [u8], Duration), ImageError> {
+        match self {
+            Self::Bytes(bytes) => Ok((bytes, Duration::ZERO)),
+            Self::Path(path) => {
+                let start = Instant::now();
+                buf.clear();
+                File::open(path)?.read_to_end(buf)?;
+                Ok((buf, start.elapsed()))
+            }
+        }
+    }
+}
+
 impl ImagePipeline<'_> {
+    fn encode_input(
+        &mut self,
+        input: ImageInput<'_>,
+        out: &mut [f32],
+    ) -> Result<ImageTimings, ImageError> {
+        let (bytes, read) = input.read(&mut self.encoded)?;
+        if out.len() < self.encoder.embedding_dim() {
+            return Err(ImageError::Encode(
+                "output slice is too small for the embedding",
+            ));
+        }
+        self.frame.encode(bytes, read, |rgb| {
+            self.encoder.encode_rgb(rgb, &mut self.workspace, out)
+        })
+    }
+
     /// Read an image from disk. Its signature selects the codec.
     pub fn encode_file(
         &mut self,
         path: impl AsRef<Path>,
         out: &mut [f32],
     ) -> Result<ImageTimings, ImageError> {
-        let start = Instant::now();
-        self.encoded.clear();
-        File::open(path)?.read_to_end(&mut self.encoded)?;
-        let read = start.elapsed();
-        let mut timings = self.frame.encode(&self.encoded, out)?;
-        timings.read = read;
-        Ok(timings)
+        self.encode_input(ImageInput::Path(path.as_ref()), out)
     }
 
     /// Encode an in-memory file, including a file with no name or extension.
@@ -110,17 +156,31 @@ impl ImagePipeline<'_> {
         bytes: &[u8],
         out: &mut [f32],
     ) -> Result<ImageTimings, ImageError> {
-        self.frame.encode(bytes, out)
+        self.encode_input(ImageInput::Bytes(bytes), out)
     }
 }
 
-impl FrameEncoder<'_> {
-    fn encode(&mut self, bytes: &[u8], out: &mut [f32]) -> Result<ImageTimings, ImageError> {
-        if out.len() < self.encoder.embedding_dim() {
-            return Err(ImageError::Encode(
-                "output slice is too small for the embedding",
-            ));
-        }
+impl StellateImagePipeline<'_> {
+    /// Decode one path or encoded byte slice and write all heads into caller-owned storage.
+    pub fn encode_into<'a>(
+        &mut self,
+        input: impl Into<ImageInput<'a>>,
+        out: &mut StellateOutputs,
+    ) -> Result<ImageTimings, ImageError> {
+        let (bytes, read) = input.into().read(&mut self.encoded)?;
+        self.frame.encode(bytes, read, |rgb| {
+            self.encoder.encode_rgb(rgb, &mut self.workspace, out)
+        })
+    }
+}
+
+impl Preprocessor {
+    fn encode(
+        &mut self,
+        bytes: &[u8],
+        read: Duration,
+        infer: impl FnOnce(&[u8]) -> Result<(), &'static str>,
+    ) -> Result<ImageTimings, ImageError> {
         let start = Instant::now();
         let (mut image, orientation) = self.decoder.decode(bytes, self.mode)?;
         let decoded = Instant::now();
@@ -134,13 +194,11 @@ impl FrameEncoder<'_> {
         let rgb = self.thumbnail.rgb(&image, self.mode)?;
         let rgb = orientation::apply_to_thumbnail(rgb, orientation, &mut self.oriented)?;
         let resized = Instant::now();
-        self.encoder
-            .encode_rgb(rgb, &mut self.workspace, out)
-            .map_err(ImageError::Encode)?;
+        infer(rgb).map_err(ImageError::Encode)?;
         let inference = resized.elapsed();
         self.decoder.recycle(image);
         Ok(ImageTimings {
-            read: Duration::ZERO,
+            read,
             decode: decoded - start,
             resize: resized - decoded,
             inference,

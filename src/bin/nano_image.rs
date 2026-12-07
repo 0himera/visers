@@ -11,17 +11,40 @@ use std::{
 };
 
 use visers_nano::{
-    image_io::{encode_files, DecodeMode, FileEmbedding},
-    NanoEncoder,
+    image_io::{encode_files, encode_stellate_files, DecodeMode, FileEmbedding},
+    NanoEncoder, StellateEncoder, StellateOutputs,
 };
 
 const USAGE: &str = "\
-Usage: nano_image [--full] [--jobs N] [--profile] [-o vectors.f32] [--] IMAGE...
+Usage: nano_image [--model MODEL] [--head HEAD] [--full] [--jobs N] [--profile] [-o vectors.f32] [--] IMAGE...
+  --model      nano-v1 (default) or stellate-v1 (visers-stellate)
+  --head       Select z (default), z_inv, z_eq, z_style, or tokens (16×64 flattened)
   --full       Decode the full image before resizing (default: fast thumbnail decoding)
   --jobs N     Maximum concurrent files (default: available logical CPUs)
   --profile    Write per-file stage times and batch throughput to stderr
   -o, --output Write consecutive little-endian f32 vectors to a file
                By default, print one JSON array per input to stdout";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Head {
+    Z,
+    Invariant,
+    Equivariant,
+    Style,
+    Tokens,
+}
+
+impl Head {
+    fn select(self, row: &StellateOutputs) -> &[f32] {
+        match self {
+            Self::Z => &row.z,
+            Self::Invariant => &row.z_inv,
+            Self::Equivariant => &row.z_eq,
+            Self::Style => &row.z_style,
+            Self::Tokens => row.tokens.as_flattened(),
+        }
+    }
+}
 
 struct Args {
     paths: Vec<PathBuf>,
@@ -29,6 +52,8 @@ struct Args {
     jobs: NonZeroUsize,
     mode: DecodeMode,
     profile: bool,
+    stellate: bool,
+    head: Head,
 }
 
 impl Args {
@@ -39,6 +64,8 @@ impl Args {
             jobs: std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN),
             mode: DecodeMode::Fast,
             profile: false,
+            stellate: false,
+            head: Head::Z,
         };
         let mut inputs = env::args_os().skip(1);
         while let Some(arg) = inputs.next() {
@@ -47,6 +74,25 @@ impl Args {
                 Some("--") => {
                     args.paths.extend(inputs.map(PathBuf::from));
                     break;
+                }
+                Some("--model") => {
+                    args.stellate = match inputs.next().as_deref().and_then(|v| v.to_str()) {
+                        Some("nano-v1" | "visers-nano") => false,
+                        Some("stellate-v1" | "visers-stellate") => true,
+                        _ => return Err("--model requires nano-v1 or stellate-v1".into()),
+                    };
+                }
+                Some("--head") => {
+                    args.head = match inputs.next().as_deref().and_then(|v| v.to_str()) {
+                        Some("z") => Head::Z,
+                        Some("z_inv") => Head::Invariant,
+                        Some("z_eq") => Head::Equivariant,
+                        Some("z_style") => Head::Style,
+                        Some("tokens") => Head::Tokens,
+                        _ => {
+                            return Err("--head requires z, z_inv, z_eq, z_style, or tokens".into())
+                        }
+                    };
                 }
                 Some("--full") => args.mode = DecodeMode::Full,
                 Some("--profile") => args.profile = true,
@@ -66,6 +112,9 @@ impl Args {
                 }
                 _ => args.paths.push(arg.into()),
             }
+        }
+        if !args.stellate && args.head != Head::Z {
+            return Err("select --model stellate-v1 to use a factored head".into());
         }
         if args.paths.is_empty() {
             return Err(USAGE.into());
@@ -121,10 +170,27 @@ fn run() -> Result<(), Box<dyn Error>> {
         println!("{USAGE}");
         return Ok(());
     };
-    let model = NanoEncoder::baked()?;
-    let start = Instant::now();
-    let batch = encode_files(&model, &args.paths, args.mode, args.jobs);
-    let elapsed = start.elapsed();
+    let (batch, elapsed) = if args.stellate {
+        let model = StellateEncoder::baked()?;
+        let start = Instant::now();
+        let rows = encode_stellate_files(&model, &args.paths, args.mode, args.jobs);
+        let elapsed = start.elapsed();
+        let batch = rows
+            .into_iter()
+            .map(|r| {
+                r.map(|row| FileEmbedding {
+                    embedding: args.head.select(&row.embedding).to_vec(),
+                    timings: row.timings,
+                })
+            })
+            .collect();
+        (batch, elapsed)
+    } else {
+        let model = NanoEncoder::baked()?;
+        let start = Instant::now();
+        let batch = encode_files(&model, &args.paths, args.mode, args.jobs);
+        (batch, start.elapsed())
+    };
     let results: Vec<_> = batch
         .into_iter()
         .zip(&args.paths)

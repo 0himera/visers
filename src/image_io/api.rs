@@ -6,8 +6,10 @@ use std::{
     thread,
 };
 
-use super::{batch::run_workers, DecodeMode, ImageError, ImagePipeline, ImageTimings};
-use crate::{baked_encoder, Embedding, NanoEncoder, DIMENSIONS};
+use super::{
+    batch::run_workers, DecodeMode, ImageError, ImagePipeline, ImageTimings, StellateImagePipeline,
+};
+use crate::{baked_encoder, Embedding, NanoEncoder, StellateOutputs, DIMENSIONS};
 
 /// One image file on disk or an encoded image in memory.
 #[derive(Clone, Copy)]
@@ -75,19 +77,6 @@ impl<'a> From<&&'a [u8]> for ImageInput<'a> {
     }
 }
 
-impl ImageInput<'_> {
-    fn encode_into(
-        self,
-        pipeline: &mut ImagePipeline<'_>,
-        out: &mut [f32],
-    ) -> Result<ImageTimings, ImageError> {
-        match self {
-            Self::Path(path) => pipeline.encode_file(path, out),
-            Self::Bytes(bytes) => pipeline.encode_bytes(bytes, out),
-        }
-    }
-}
-
 /// Failure of the lowest-index invalid image in a batch. The index starts at zero.
 #[derive(Debug, thiserror::Error)]
 #[error("image[{index}]: {source}")]
@@ -137,7 +126,7 @@ pub fn encode_into<'a>(
     with_pipeline(
         baked_encoder().map_err(ImageError::Encode)?,
         DecodeMode::Fast,
-        |pipe| input.encode_into(pipe, out),
+        |pipe| pipe.encode_input(input, out),
     )
 }
 
@@ -183,19 +172,80 @@ pub fn encode_with_options(
         index: 0,
         source: ImageError::Encode(err),
     })?;
-    let mut rows = vec![[0.0; DIMENSIONS]; inputs.len()];
+    batch_rows(
+        inputs,
+        vec![[0.0; DIMENSIONS]; inputs.len()],
+        jobs,
+        |input, out| with_pipeline(encoder, mode, |pipeline| pipeline.encode_input(input, out)),
+    )
+}
+
+/// Encode a path or encoded image using the baked Stellate model and fast preprocessing.
+pub fn encode_stellate_single<'a>(
+    input: impl Into<ImageInput<'a>>,
+) -> Result<StellateOutputs, ImageError> {
+    let model = crate::stellate::baked_encoder().map_err(ImageError::Encode)?;
+    let mut out = StellateOutputs::default();
+    with_stellate_pipeline(model, DecodeMode::Fast, |pipe| {
+        pipe.encode_into(input, &mut out)
+    })?;
+    Ok(out)
+}
+
+fn with_stellate_pipeline<T>(
+    model: &'static crate::StellateEncoder,
+    mode: DecodeMode,
+    f: impl FnOnce(&mut StellateImagePipeline<'_>) -> T,
+) -> T {
+    thread_local! {
+        static PIPE: RefCell<Option<StellateImagePipeline<'static>>> = const { RefCell::new(None) };
+    }
+    PIPE.with_borrow_mut(|slot| {
+        let pipeline = slot.get_or_insert_with(|| model.image_pipeline(mode));
+        pipeline.frame.mode = mode;
+        f(pipeline)
+    })
+}
+
+/// Encode every Stellate head for a batch, preserving input order and indexed errors.
+pub fn encode_stellate_with_options(
+    inputs: &[ImageInput<'_>],
+    mode: DecodeMode,
+    jobs: NonZeroUsize,
+) -> Result<Vec<StellateOutputs>, ImageBatchError> {
+    if inputs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let model = crate::stellate::baked_encoder().map_err(|e| ImageBatchError {
+        index: 0,
+        source: ImageError::Encode(e),
+    })?;
+    batch_rows(
+        inputs,
+        vec![StellateOutputs::default(); inputs.len()],
+        jobs,
+        |input, out| {
+            with_stellate_pipeline(model, mode, |pipeline| pipeline.encode_into(input, out))
+        },
+    )
+}
+
+fn batch_rows<R: Send>(
+    inputs: &[ImageInput<'_>],
+    mut rows: Vec<R>,
+    jobs: NonZeroUsize,
+    encode: impl Fn(ImageInput<'_>, &mut R) -> Result<ImageTimings, ImageError> + Sync,
+) -> Result<Vec<R>, ImageBatchError> {
     let first_error = Mutex::new(None::<ImageBatchError>);
     run_workers(inputs.iter().zip(&mut rows).enumerate(), jobs, |items| {
-        with_pipeline(encoder, mode, |pipeline| {
-            for (index, (input, out)) in items {
-                if let Err(source) = input.encode_into(pipeline, out) {
-                    let mut first = first_error.lock().unwrap();
-                    if first.as_ref().is_none_or(|e| index < e.index) {
-                        *first = Some(ImageBatchError { index, source });
-                    }
+        for (index, (&input, out)) in items {
+            if let Err(source) = encode(input, out) {
+                let mut first = first_error.lock().unwrap();
+                if first.as_ref().is_none_or(|e| index < e.index) {
+                    *first = Some(ImageBatchError { index, source });
                 }
             }
-        });
+        }
     });
     match first_error.into_inner().unwrap() {
         Some(err) => Err(err),

@@ -33,6 +33,12 @@ def _source(image: ImageSource, index: int) -> str | bytes:
     raise TypeError(f"image[{index}] must be a text path or encoded image bytes")
 
 
+def _sources(images: ImageSource | Iterable[ImageSource]) -> list[str | bytes]:
+    if isinstance(images, (str, PathLike, bytes, bytearray, memoryview)):
+        return [_source(images, 0)]
+    return [_source(image, i) for i, image in enumerate(images)]
+
+
 def encode(
     images: ImageSource | Iterable[ImageSource],
     *,
@@ -44,11 +50,7 @@ def encode(
     A single input gives one row and an empty iterable gives zero rows. Set mode to
     'full' for Forge preprocessing. jobs limits the number of concurrent images.
     """
-    if isinstance(images, (str, PathLike, bytes, bytearray, memoryview)):
-        sources = [_source(images, 0)]
-    else:
-        sources = [_source(image, i) for i, image in enumerate(images)]
-    return _native.encode(sources, mode, jobs)
+    return _native.encode(_sources(images), mode, jobs)
 
 
 def encode_single(image: ImageSource, *, mode: DecodeMode = "fast") -> NDArray[np.float32]:

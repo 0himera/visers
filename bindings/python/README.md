@@ -74,3 +74,21 @@ The default wheel embeds the 256D head. To build a 64D wheel, run maturin from t
 ```bash
 uvx --from "maturin>=1.12,<2" maturin build --release --locked --features dim-64 --out dist/64
 ```
+
+## Visers Stellate
+
+`visers.stellate` uses the baked `stellate-v1` model with the same file inputs,
+decode modes, and batch worker options. Each call returns five NumPy float32 arrays.
+
+```python
+from visers import stellate
+
+fields = stellate.encode_single("photo.jpg")
+embedding = fields["z"]          # (256,)
+local_features = fields["tokens"]  # (16, 64), row-major on a 4×4 grid
+batch = stellate.encode(["photo.jpg", "cover.webp"], jobs=2)
+```
+
+The other fields are `z_inv` (128), `z_eq` (64), and `z_style` (64). Batch arrays
+carry an additional leading image dimension. Stellate uses these fixed widths in
+every build.

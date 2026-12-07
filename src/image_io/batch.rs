@@ -1,11 +1,18 @@
 use std::{num::NonZeroUsize, path::Path, sync::Mutex, thread};
 
 use super::{DecodeMode, ImageError, ImageTimings};
-use crate::NanoEncoder;
+use crate::{NanoEncoder, StellateEncoder, StellateOutputs};
 
 #[derive(Debug)]
 pub struct FileEmbedding {
     pub embedding: Vec<f32>,
+    pub timings: ImageTimings,
+}
+
+/// Factored Stellate outputs and the file pipeline’s per-stage timings.
+#[derive(Debug)]
+pub struct StellateFileEmbedding {
+    pub embedding: StellateOutputs,
     pub timings: ImageTimings,
 }
 
@@ -17,16 +24,43 @@ pub fn encode_files<P: AsRef<Path> + Sync>(
     mode: DecodeMode,
     jobs: NonZeroUsize,
 ) -> Vec<Result<FileEmbedding, ImageError>> {
+    collect_files(paths, jobs, || {
+        let mut pipeline = encoder.image_pipeline(mode);
+        move |path: &Path| {
+            let mut embedding = vec![0.0; encoder.embedding_dim()];
+            let timings = pipeline.encode_file(path, &mut embedding)?;
+            Ok(FileEmbedding { embedding, timings })
+        }
+    })
+}
+
+/// Encode files through independent pipelines and return every Stellate head and stage timing.
+pub fn encode_stellate_files<P: AsRef<Path> + Sync>(
+    encoder: &StellateEncoder,
+    paths: &[P],
+    mode: DecodeMode,
+    jobs: NonZeroUsize,
+) -> Vec<Result<StellateFileEmbedding, ImageError>> {
+    collect_files(paths, jobs, || {
+        let mut pipeline = encoder.image_pipeline(mode);
+        move |path: &Path| {
+            let mut embedding = StellateOutputs::default();
+            let timings = pipeline.encode_into(path, &mut embedding)?;
+            Ok(StellateFileEmbedding { embedding, timings })
+        }
+    })
+}
+
+fn collect_files<P: AsRef<Path> + Sync, R: Send, F: FnMut(&Path) -> R>(
+    paths: &[P],
+    jobs: NonZeroUsize,
+    init: impl Fn() -> F + Sync,
+) -> Vec<R> {
     let mut results: Vec<_> = paths.iter().map(|_| None).collect();
     run_workers(paths.iter().zip(&mut results), jobs, |items| {
-        let mut pipeline = encoder.image_pipeline(mode);
+        let mut encode = init();
         for (path, result) in items {
-            let mut embedding = vec![0.0; encoder.embedding_dim()];
-            *result = Some(
-                pipeline
-                    .encode_file(path, &mut embedding)
-                    .map(|timings| FileEmbedding { embedding, timings }),
-            );
+            *result = Some(encode(path.as_ref()));
         }
     });
     results

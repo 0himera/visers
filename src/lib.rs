@@ -33,7 +33,10 @@ pub use stellate::{
 };
 
 #[cfg(feature = "image-files")]
-pub use image_io::{encode, encode_into, encode_single, encode_with_options, ImageInput};
+pub use image_io::{
+    encode, encode_into, encode_single, encode_stellate_single, encode_stellate_with_options,
+    encode_with_options, ImageInput,
+};
 pub use metrics::{distance, similarity};
 pub use pool::{NanoSpinPool, StellateSpinPool};
 
