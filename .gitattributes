@@ -1,0 +1,3 @@
+weights/*.bin binary
+tests/fixtures/stellate/*.bin binary
+tests/fixtures/stellate/*.ppm binary
