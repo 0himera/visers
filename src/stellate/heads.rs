@@ -6,24 +6,25 @@ use crate::l2_normalize;
 pub(super) fn moments(map: &[f32], c: usize, dst: &mut [f32]) {
     let (mu, sd) = dst.split_at_mut(c);
     let inv_n = 1.0 / (map.len() / c) as f64;
-    let mut sums = [0.0f64; 96];
-    let sums = &mut sums[..c];
+    let mut means = [0.0f64; 96];
+    let means = &mut means[..c];
     for pixel in map.chunks_exact(c) {
-        for (sum, &x) in sums.iter_mut().zip(pixel) {
+        for (sum, &x) in means.iter_mut().zip(pixel) {
             *sum += f64::from(x);
         }
     }
-    for (m, sum) in mu.iter_mut().zip(sums.iter_mut()) {
-        *m = (*sum * inv_n) as f32;
-        *sum = 0.0;
+    for (m, center) in mu.iter_mut().zip(means.iter_mut()) {
+        *center *= inv_n;
+        *m = *center as f32;
     }
+    let mut squared = [0.0f64; 96];
     for pixel in map.chunks_exact(c) {
-        for ((sum, &x), &m) in sums.iter_mut().zip(pixel).zip(mu.iter()) {
-            let d = f64::from(x) - f64::from(m);
+        for ((sum, &x), &center) in squared[..c].iter_mut().zip(pixel).zip(means.iter()) {
+            let d = f64::from(x) - center;
             *sum += d * d;
         }
     }
-    for (v, &sum) in sd.iter_mut().zip(sums.iter()) {
+    for (v, &sum) in sd.iter_mut().zip(&squared[..c]) {
         *v = ((sum * inv_n) as f32 + 1e-5).sqrt();
     }
 }
@@ -139,6 +140,14 @@ impl StellateEncoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spatial_variance_centers_between_adjacent_floats() {
+        let map = [100_000_000.0, 100_000_008.0];
+        let mut out = [0.0; 2];
+        moments(&map, 1, &mut out);
+        assert_eq!(out, [100_000_000.0, (16.0_f32 + 1e-5).sqrt()]);
+    }
 
     #[test]
     fn spatial_moments_use_population_variance_and_stabilize_constant_channels() {

@@ -57,12 +57,12 @@ run timed 640 calls after 256 warm-ups. Each multi-core run timed 20 batches of
 
 | Model | 1-core P50 ms | P95 ms | P99 ms | 1 core img/s | 2 cores img/s | 4 cores img/s | 6 cores img/s |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| nano-v1 | 0.391850 | 0.407316 | 0.476567 | 2,522.15 | 5,011.31 | 9,773.50 | 14,567.98 |
-| stellate-v1 | 2.526539 | 2.701963 | 2.898733 | 391.98 | 772.31 | 1,539.61 | 2,166.70 |
+| nano-v1 | 0.390618 | 0.415449 | 0.527015 | 2,513.46 | 4,950.74 | 9,836.06 | 14,307.95 |
+| stellate-v1 | 2.541472 | 2.729844 | 2.888098 | 389.04 | 764.16 | 1,518.58 | 2,173.92 |
 
 With `--no-default-features --features dim-256`, the single-core scalar
-P50/P95/P99 latencies were 22.507/22.956/23.268 ms for Stellate and
-3.693/3.791/3.887 ms for Nano under the same protocol.
+P50/P95/P99 latencies were 22.527/22.972/23.181 ms for Stellate and
+3.700/3.849/4.033 ms for Nano under the same protocol.
 
 ```bash
 cargo build --release --example compare_rgb
