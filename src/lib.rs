@@ -1,12 +1,16 @@
-//! Native zero-allocation `nano-v1` (`mobilenetv4_conv_small_050` trunk + MRL head) encoder.
+//! Native zero-allocation RGB encoders for `nano-v1` and `stellate-v1`.
 //!
-//! Use [`encode_single_rgb`] for a packed 128×128 RGB frame. With the `image-files`
+//! [`encode_stellate_single_rgb`] returns the fused embedding, invariant, equivariant
+//! and style subspaces, and 16 spatial tokens. Use [`StellateEncoder`] and
+//! [`StellateSpinPool`] for caller-owned buffers and multithreaded Stellate batches.
+//!
+//! For Nano, use [`encode_single_rgb`] for a packed 128×128 RGB frame. With the `image-files`
 //! feature, `encode_single` accepts a path or an encoded image in memory, and `encode`
 //! returns a batch in input order. The baked model produces L2-normalized vectors
 //! of [`DIMENSIONS`] elements. Compare them with [`similarity`] or [`distance`].
 //! For control over buffers and workers, use [`NanoEncoder`] and [`NanoSpinPool`].
 //!
-//! ## CPU implementation
+//! ## Nano CPU implementation
 //!
 //! - Fused `conv_stem` (`3->32`) + `blocks.0.0` (`32->16`) via a 64B-aligned 3-row L1d ring buffer
 //!   (`24 KiB`) and rolling 3-row normalized RGB strip (`4.5 KiB`), keeping all activations inside L2.

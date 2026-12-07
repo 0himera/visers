@@ -47,6 +47,59 @@ The RGB inference timings were measured on **Intel Core i7-8700K @ 3.70 GHz** (C
 
 The runtime comparison uses the same 128 `128×128` RGB images (`validation.rgb` from the upstream training workspace, SHA-256 `ff37815083df93039770d149fd36e91e2b2f7cb9228393edf6b985cd5e934514`). Single-thread runs use `taskset -c 4`. Six-core runs use `taskset -c 0-5`, which selects six distinct physical cores on this CPU. Timings cover preprocessing and inference from in-memory RGB frames. Throughput uses the number of images divided by elapsed time. Reported figures are medians of three warmed runs. Retrieval scores and timing use separate splits.
 
+### Visers Stellate
+
+Both encoders ran in the same release executable on the i7-8700K. Stellate
+returned all five fields on every image. Nano returned its 256D embedding.
+The table reports the median of three runs for each statistic. Each single-core
+run timed 640 calls after 256 warm-ups. Each multi-core run timed 20 batches of
+128 images after four warm-up batches, using one hardware thread per physical core.
+
+| Model | 1-core P50 ms | P95 ms | P99 ms | 1 core img/s | 2 cores img/s | 4 cores img/s | 6 cores img/s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| nano-v1 | 0.391850 | 0.407316 | 0.476567 | 2,522.15 | 5,011.31 | 9,773.50 | 14,567.98 |
+| stellate-v1 | 2.526539 | 2.701963 | 2.898733 | 391.98 | 772.31 | 1,539.61 | 2,166.70 |
+
+With `--no-default-features --features dim-256`, the single-core scalar
+P50/P95/P99 latencies were 22.507/22.956/23.268 ms for Stellate and
+3.693/3.791/3.887 ms for Nano under the same protocol.
+
+```bash
+cargo build --release --example compare_rgb
+corpus=../visers/artifacts/abstract-v2/runtime/validation.rgb
+taskset -c 4 target/release/examples/compare_rgb "$corpus" 1
+taskset -c 0-1 target/release/examples/compare_rgb "$corpus" 2
+taskset -c 0-3 target/release/examples/compare_rgb "$corpus" 4
+taskset -c 0-5 target/release/examples/compare_rgb "$corpus" 6
+```
+
+The held-out v6 retrieval test used all 12,075 canonical images and the Forge
+scorer. Both selection scores increased from FP32. Fused cross-genre style
+nDCG@10 moved from 0.250745 in the FP32 audit to 0.250543 with native W8.
+
+| Held-out selection score | PyTorch FP32 | PyTorch folded W8 | Rust AVX2/FMA |
+|---|---:|---:|---:|
+| Fused z | 0.488516782 | 0.489081520 | 0.489015432 |
+| Invariant z_inv | 0.487170904 | 0.487227388 | 0.487203786 |
+
+The four committed parity images cover two artworks and two photographs.
+Cosines are minima over individual vectors, including 16 spatial tokens per image.
+Errors are maximum absolute element differences over the four images.
+
+| Field | FP32/W8 cosine | FP32/W8 error | W8/scalar error | W8/AVX2 error | Scalar/AVX2 error |
+|---|---:|---:|---:|---:|---:|
+| z | 0.9993527305 | 0.01130212 | 1.64e-7 | 1.64e-7 | 1.12e-7 |
+| z_inv | 0.9992987385 | 0.01401855 | 1.94e-7 | 1.94e-7 | 1.42e-7 |
+| z_eq | 0.9998755926 | 0.00439042 | 1.34e-7 | 1.04e-7 | 8.94e-8 |
+| z_style | 0.9990304113 | 0.01595686 | 2.09e-7 | 2.68e-7 | 2.38e-7 |
+| tokens | 0.9973643013 | 0.02033743 | 3.73e-7 | 4.17e-7 | 3.56e-7 |
+
+The minimum cosine exceeded 0.99999999999 for each Rust backend against PyTorch
+W8 and for scalar against AVX2. The allocation counter observed zero allocations
+in warmed raw-RGB inference and pool dispatch, including worker threads. On the
+128-image timing corpus, all Nano embeddings matched commit `dffe2b4` byte for
+byte at 64D, 128D, and 256D.
+
 ### Visers Nano (release, AVX2/FMA)
 
 `--bench` times 640 warmed images per run (`128 × 5`). `--bench-batch 6` times 20 batches of 128 images through `NanoSpinPool`. Its P50 is the median batch time divided by the batch size. The 64D row is from the earlier single-thread run on the same corpus.

@@ -1,4 +1,4 @@
-//! Decode ordinary image files and run the Nano encoder. Enable the `image-files` Cargo feature.
+//! Decode image files for the Nano and Stellate encoders. Enable the `image-files` Cargo feature.
 
 mod api;
 mod batch;

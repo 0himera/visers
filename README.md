@@ -4,15 +4,15 @@
 
 **Visers** is a Rust CPU inference engine for visual embeddings with native Rust and Python APIs.
 
-The included **Nano** model encodes `128×128` RGB images into L2-normalized vectors.
+Both baked models take `128×128` RGB images. **Nano** produces a Matryoshka embedding. **Stellate** produces a 256D fused embedding, three normalized subspaces, and 16 spatial tokens.
 
-The current 256D encoder takes **0.399 ms P50** per in-memory `128×128` RGB image on one i7-8700K core. It performs zero steady-state heap allocations and embeds 489 KiB of weights. [RGB benchmark](BENCHMARKS.md#single-core-rgb-inference)
+The Nano 256D encoder takes **0.399 ms P50** per in-memory `128×128` RGB image on one i7-8700K core. It performs zero steady-state heap allocations and embeds 489 KiB of weights. [RGB benchmark](BENCHMARKS.md#single-core-rgb-inference)
 
-Nano uses a `MobileNetV4-Conv-Small-0.50` backbone distilled from `SigLIP2 Base` with symmetric per-channel `W8` weights and a Matryoshka `256D` / `128D` / `64D` head. The dependency-free Rust runtime uses hand-tuned **AVX2 + FMA** kernels, a fused RGB stem, and a **zero-allocation `NanoSpinPool`**.
+Nano uses a `MobileNetV4-Conv-Small-0.50` backbone distilled from `SigLIP2 Base` with symmetric per-channel `W8` weights and a Matryoshka `256D` / `128D` / `64D` head. The Rust runtime uses hand-tuned **AVX2 + FMA** kernels, a fused RGB stem, and a **zero-allocation `NanoSpinPool`**.
 
 Visers approach to embedding model weights at compile time was inspired by [`flowercomputers/encoders`](https://github.com/flowercomputers/encoders).
 
-[Quick Start](#quick-start) · [Python API](bindings/python/README.md) · [Image Files](#image-files) · [Benchmarks](#benchmarks) · [Batch Encoding](#batch-encoding) · [Cargo Features](#cargo-features) · [Architecture](ARCHITECTURE.md)
+[Quick Start](#quick-start) · [Visers Stellate](#visers-stellate) · [Python API](bindings/python/README.md) · [Image Files](#image-files) · [Benchmarks](#benchmarks) · [Batch Encoding](#batch-encoding) · [Cargo Features](#cargo-features) · [Architecture](ARCHITECTURE.md)
 
 ---
 
@@ -64,6 +64,29 @@ Paths resolve against the process working directory. Run the examples from the V
 
 ---
 
+## Visers Stellate
+
+`visers-stellate` (`stellate-v1`) runs the trained `exp3b_star_nano` StarNet-S1 backbone.
+The four residual stages produce 24, 48, 96, and 192 channels at spatial widths
+32, 16, 8, and 4. Each block gates two pointwise projections with
+`ReLU6(f1) * f2` between two biased 7×7 depthwise convolutions.
+
+| Field | Shape | Source |
+|---|---|---|
+| `z_inv` | 128 | Star projection of the final global average with a learned residual |
+| `z_eq` | 64 | MLP over four quadrants of the raw token map |
+| `z_style` | 64 | Means and population standard deviations from the first three stages |
+| `tokens` | 16 × 64 | Normalized 4×4 spatial descriptors from the final two stages and x, y, radius |
+| `z` | 256 | Concatenated subspaces scaled by √0.65, √0.175, and √0.175 |
+
+Rust exposes `encode_stellate_single_rgb`, `StellateEncoder`, and `StellateSpinPool`.
+Both pool types use the same persistent-worker implementation.
+With `image-files`, `encode_stellate_single` accepts a path or encoded bytes.
+Python exposes all five arrays through `from visers import stellate` and
+`stellate.encode_single("photo.jpg")`. The CLI accepts
+`nano_image --model stellate-v1 --head z_inv photo.jpg`. Stellate uses fixed
+output widths and a 3,017,712-byte W8 payload. [Measured latency, scaling and parity](BENCHMARKS.md#visers-stellate)
+
 ## Image Files
 
 Build the optional file pipeline and pass images directly to the CLI. It recognizes JPEG, PNG, WebP, GIF, BMP and PNM by their contents. Each output is an L2-normalized Nano embedding.
@@ -107,7 +130,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 For multiple files, `image_io::encode_files(&model, &paths, mode, jobs)` accepts a `NonZeroUsize` worker count and returns an ordered result for each input. Each worker owns its decoder, pixel buffers and inference workspace.
 
-The bundled codecs need a C compiler and CMake. Install NASM before building on x86 for JPEG SIMD, or use an installed libturbojpeg 3.x with `TURBOJPEG_SOURCE=pkg-config TURBOJPEG_DYNAMIC=1 cargo build --release --features image-files --bin nano_image`. The default RGB library has no external crate dependencies.
+The bundled codecs need a C compiler and CMake. Install NASM before building on x86 for JPEG SIMD, or use an installed libturbojpeg 3.x with `TURBOJPEG_SOURCE=pkg-config TURBOJPEG_DYNAMIC=1 cargo build --release --features image-files --bin nano_image`. The packed-RGB library uses the Rust `libm` crate for Stellate’s erf-based GELU.
 
 ---
 
@@ -177,7 +200,7 @@ fn main() -> Result<(), &'static str> {
 
 ## Why Visers Nano?
 
-- **Standalone Rust inference.** The packed-RGB engine uses the Rust standard library and its embedded model weights.
+- **Standalone Rust inference.** The packed-RGB engine reads its model weights from the executable.
 - **Release throughput.** The `v1.0.0` RGB build measured `2,268 img/s` on one core and `13,224 img/s` on six.
 - **4.4× lower P50 latency and +0.147 selection score vs `Visers v0.3`** with a `SigLIP2`-distilled `MobileNetV4` trunk.
 - **13.1× the single-core throughput of `CPUBone Nano (224px)`** at similar retrieval quality (`0.531` vs `0.533` selection score).
@@ -188,7 +211,7 @@ fn main() -> Result<(), &'static str> {
 
 ## Cargo Features
 
-| Feature | Embedding Dim | `.rodata` Weights | Rust vs FP32 Max Diff |
+| Nano feature | Embedding Dim | Nano `.rodata` Weights | Rust vs FP32 Max Diff |
 |---|---:|---:|---:|
 | `dim-256` *(default)* | `256` | `500,572 B` (`489 KiB`) | `8.34e-7` |
 | `dim-128` | `128` | `438,556 B` (`428 KiB`) | `8.94e-7` |
