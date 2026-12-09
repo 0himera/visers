@@ -10,7 +10,7 @@ const FRAMES: [&[u8]; 4] = [
 ];
 const FP32: &[u8] = include_bytes!("fixtures/stellate/fp32.bin");
 const W8: &[u8] = include_bytes!("fixtures/stellate/w8.bin");
-const WEIGHTS: &[u8] = include_bytes!("../weights/stellate_v1.bin");
+const WEIGHTS: &[u8] = include_bytes!("../weights/stellate_v2.bin");
 const FIELDS: [&str; 5] = ["z", "z_inv", "z_eq", "z_style", "tokens"];
 
 fn rgb(ppm: &[u8]) -> &[u8] {
@@ -23,7 +23,7 @@ fn model() -> &'static StellateEncoder {
 }
 
 fn reference(bytes: &[u8], i: usize) -> StellateOutputs {
-    let stride = (256 + 128 + 64 + 64 + 16 * 64) * 4;
+    let stride = (384 + 256 + 64 + 64 + 16 * 64) * 4;
     assert_eq!(bytes.len(), FRAMES.len() * stride);
     let mut values = bytes[i * stride..(i + 1) * stride]
         .chunks_exact(4)
@@ -128,10 +128,10 @@ fn pytorch_and_rust_all_heads() {
             let (cos, abs) = if i < 3 {
                 [
                     (0.9993, 0.012),
-                    (0.9992, 0.015),
-                    (0.99985, 0.005),
-                    (0.999, 0.017),
-                    (0.9973, 0.021),
+                    (0.9993, 0.010),
+                    (0.9995, 0.010),
+                    (0.9980, 0.025),
+                    (0.9985, 0.018),
                 ][j]
             } else {
                 (0.99999999995, 2e-6)
@@ -149,7 +149,7 @@ fn validates_vst1_and_rgb_before_encoding() {
     }
     for (at, data) in [
         (0, b"VSN1".as_slice()),
-        (4, &[2]),
+        (4, &[1]),
         (20, &0f32.to_le_bytes()),
         (32, &[99]),
         (40, &f32::NAN.to_le_bytes()),
@@ -167,5 +167,5 @@ fn validates_vst1_and_rgb_before_encoding() {
     assert!(model()
         .encode_rgb(&[], &mut model().workspace(), &mut out)
         .is_err());
-    assert_eq!(out.z, [7.0; 256]);
+    assert_eq!(out.z, [7.0; 384]);
 }

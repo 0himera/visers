@@ -111,8 +111,8 @@ fn encode_stellate<'py>(
         PyArray1::from_vec(py, data)
     };
     let result = PyDict::new(py);
-    result.set_item("z", field(256, |r| &r.z).reshape([n, 256])?)?;
-    result.set_item("z_inv", field(128, |r| &r.z_inv).reshape([n, 128])?)?;
+    result.set_item("z", field(384, |r| &r.z).reshape([n, 384])?)?;
+    result.set_item("z_inv", field(256, |r| &r.z_inv).reshape([n, 256])?)?;
     result.set_item("z_eq", field(64, |r| &r.z_eq).reshape([n, 64])?)?;
     result.set_item("z_style", field(64, |r| &r.z_style).reshape([n, 64])?)?;
     result.set_item(

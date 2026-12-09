@@ -88,8 +88,8 @@ impl StellateEncoder {
             token[288..].copy_from_slice(&[x, y, (x * x + y * y).sqrt()]);
         }
 
-        let mut gated = [0.0; 128];
-        let mut residual = [0.0; 128];
+        let mut gated = [0.0; 256];
+        let mut residual = [0.0; 256];
         K::project(&gap, &self.inv[0], None, &mut gated);
         K::project(&gap, &self.inv[1], None, &mut residual);
         for (v, r) in gated.iter_mut().zip(residual) {
@@ -101,7 +101,7 @@ impl StellateEncoder {
         }
         l2_normalize(&mut out.z_inv);
 
-        let mut spatial = [0.0; 16 * 96];
+        let mut spatial = [0.0; 16 * 128];
         K::project(
             token_in.as_flattened(),
             &self.token[0],

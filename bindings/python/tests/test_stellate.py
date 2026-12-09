@@ -9,7 +9,7 @@ from visers import stellate
 
 
 FIXTURES = Path(__file__).resolve().parents[3] / "tests/fixtures/stellate"
-SHAPES = {"z": (256,), "z_inv": (128,), "z_eq": (64,), "z_style": (64,), "tokens": (16, 64)}
+SHAPES = {"z": (384,), "z_inv": (256,), "z_eq": (64,), "z_style": (64,), "tokens": (16, 64)}
 
 
 class TestStellate(unittest.TestCase):

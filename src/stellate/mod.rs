@@ -28,8 +28,8 @@ const STAGGER: usize = 16;
 /// Fused embedding, unit-length subspaces, and row-major 4×4 unit-length tokens.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StellateOutputs {
-    pub z: [f32; 256],
-    pub z_inv: [f32; 128],
+    pub z: [f32; 384],
+    pub z_inv: [f32; 256],
     pub z_eq: [f32; 64],
     pub z_style: [f32; 64],
     pub tokens: [[f32; 64]; 16],
@@ -38,8 +38,8 @@ pub struct StellateOutputs {
 impl Default for StellateOutputs {
     fn default() -> Self {
         Self {
-            z: [0.0; 256],
-            z_inv: [0.0; 128],
+            z: [0.0; 384],
+            z_inv: [0.0; 256],
             z_eq: [0.0; 64],
             z_style: [0.0; 64],
             tokens: [[0.0; 64]; 16],

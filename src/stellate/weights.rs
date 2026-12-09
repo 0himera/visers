@@ -74,10 +74,10 @@ impl<'a> Reader<'a> {
 }
 
 impl StellateEncoder {
-    /// Load a folded, per-output-channel W8 VST1 model. Unpacking happens once.
+    /// Load a folded, per-output-channel W8 VST1 (v2) model. Unpacking happens once.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut r = Reader(bytes);
-        if r.take(4)? != b"VST1" || r.take(4)? != 1u32.to_le_bytes() {
+        if r.take(4)? != b"VST1" || r.take(4)? != 2u32.to_le_bytes() {
             return Err("invalid VST1 header");
         }
         let norm = r.floats(6)?;
@@ -109,8 +109,8 @@ impl StellateEncoder {
             norm_lut,
             stem,
             stages,
-            inv: [r.dense(192, 128)?, r.dense(192, 128)?, r.dense(128, 128)?],
-            token: [r.dense(291, 96)?, r.dense(291, 96)?, r.dense(96, 64)?],
+            inv: [r.dense(192, 256)?, r.dense(192, 256)?, r.dense(256, 256)?],
+            token: [r.dense(291, 128)?, r.dense(291, 128)?, r.dense(128, 64)?],
             style: [r.dense(336, 128)?, r.dense(128, 64)?],
             eq: [r.dense(256, 128)?, r.dense(128, 64)?],
             norm_weight: r.floats(336)?,

@@ -48,9 +48,9 @@ def write_f32(stream, tensor):
     stream.write(tensor.detach().numpy().astype("<f4", copy=False).tobytes())
 
 
-def pack(model, audit_w8):
+def pack(model, audit_w8, version: int = 2):
     stream = io.BytesIO()
-    stream.write(struct.pack("<4sI6f", b"VST1", 1, *model.data_mean, *model.data_std))
+    stream.write(struct.pack("<4sI6f", b"VST1", version, *model.data_mean, *model.data_std))
     exported = list(layers(model))
     assert set(exported) == {m for m in model.modules() if isinstance(m, (nn.Conv2d, nn.Linear))}
     for layer, oracle in zip(exported, layers(audit_w8), strict=True):
@@ -154,35 +154,36 @@ def main():
                         help="include the installed visers.stellate wheel in the held-out comparison")
     args = parser.parse_args()
     sys.path.insert(0, str(args.visers.resolve() / "forge"))
-    from forge.lab.models import StarFactoredNano
+    from forge.lab.models import StarFactoredV2
     from forge.v2_backbone_distill import fold_all_bn, quantize_weights_int8_per_channel
 
     torch.set_num_threads(1)
-    model = StarFactoredNano(model_name="starnet_s1.in1k", pretrained=False).eval()
-    checkpoint = args.visers / "artifacts/lab/exp3b_star_nano/best.pt"
+    checkpoint = args.visers / "artifacts/lab/stellate_v2_qat/best_w8.pt"
     state = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    assert state["arch"] == "star"
-    model.load_state_dict(state["model"], strict=True)
-    check_graph(model)
-    folded = copy.deepcopy(model)
+    assert state["arch"] == "star_v2"
+
+    # Build folded FP32 reference and folded W8 model from Stage 3 QAT checkpoint
+    folded = StarFactoredV2(model_name="starnet_s1.in1k", pretrained=False).eval()
+    check_graph(folded)
     fold_all_bn(folded)
     assert not any(isinstance(m, nn.BatchNorm2d) for m in folded.modules())
+    folded.load_state_dict(state["fp32_model"], strict=True)
+
     audit_w8 = copy.deepcopy(folded)
     quantize_weights_int8_per_channel(audit_w8)
-    payload = pack(folded, audit_w8)
-    fp, folded_fp, w8 = map(reference_outputs, (model, folded, audit_w8))
+    payload = pack(folded, audit_w8, version=2)
+    fp, w8 = map(reference_outputs, (folded, audit_w8))
     for key in OUTPUTS:
-        torch.testing.assert_close(fp[key], folded_fp[key], atol=2e-5, rtol=2e-5)
         a, b = fp[key].double(), w8[key].double()
         cosine = nn.functional.cosine_similarity(a, b, dim=-1).min().item()
         error = (a - b).abs().max().item()
         print(f"{key:8} min_cos={cosine:.10f} max_abs={error:.9g}")
-    (ROOT / "weights/stellate_v1.bin").write_bytes(payload)
+    (ROOT / "weights/stellate_v2.bin").write_bytes(payload)
     save_reference("fp32", fp)
     save_reference("w8", w8)
     print(f"{len(list(layers(folded)))} W8 tensors equal the audit model, {len(payload)} bytes", flush=True)
     if args.verify_test or args.verify_native:
-        verify_retrieval(args.visers, {"fp32": model, "w8": audit_w8}, args.verify_native)
+        verify_retrieval(args.visers, {"fp32": folded, "w8": audit_w8}, args.verify_native)
 
 
 if __name__ == "__main__":

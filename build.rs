@@ -5,13 +5,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn bake_stellate(manifest: &Path, out: &Path) {
-    let path = manifest.join("weights/stellate_v1.bin");
+    let path = manifest.join("weights/stellate_v2.bin");
     println!("cargo:rerun-if-changed={}", path.display());
     let (size, payload) = if path.is_file() {
         let size = fs::metadata(&path).unwrap().len();
         (
             size,
-            r#"*include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/weights/stellate_v1.bin"))"#,
+            r#"*include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/weights/stellate_v2.bin"))"#,
         )
     } else {
         (0, "[]")
