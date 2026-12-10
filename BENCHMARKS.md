@@ -62,8 +62,8 @@ The RGB inference timings were measured on **Intel Core i7-8700K @ 3.70 GHz** (C
 | 2D Physics State `R²` (`z_eq`) | -0.005 | **0.420** | -0.003 | -0.005 |
 | OOD Physics Law ID Accuracy (`z_eq`) | 0.258 | **0.742** | 0.227 | 0.281 |
 | 40% Occlusion Self-R@1 (`tokens` MaxSim) | 0.699 | **0.912** | 0.684 | 0.888 |
-| 40% Occlusion Self-R@1 (`z_inv` / `z`) | 0.278 | **0.729** / **0.853** | 0.395 | 0.576 |
-| Photo-Edit Analogical Transfer R@1 (`z_style`) | 0.246 | **0.924** | 0.211 | 0.236 |
+| 40% Occlusion Self-R@1 (`z_inv` / `z`) | 0.279 | **0.729** / **0.853** | 0.393 | 0.532 |
+| Photo-Edit Analogical Transfer R@1 (`z_style`) | 0.245 | **0.924** | 0.213 | 0.161 |
 
 ---
 
