@@ -32,7 +32,9 @@ fn main() {
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
-    bake_stellate(&manifest_dir, &out_dir);
+    if env::var("CARGO_FEATURE_STELLATE").is_ok() {
+        bake_stellate(&manifest_dir, &out_dir);
+    }
     let default_weights = manifest_dir.join("weights/nano_v1.bin");
     println!("cargo:rerun-if-changed={}", default_weights.display());
 

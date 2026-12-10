@@ -27,7 +27,7 @@ Rust engine on the same images and check both selection scores against FP32.
 ../visers/forge/.venv/bin/python -B forge/export_stellate.py --visers ../visers --verify-test
 ```
 
-`weights/stellate_v1.bin` uses little-endian VST1. The header contains the magic,
+`weights/stellate_v2.bin` uses little-endian VST1. The header contains the magic,
 a u32 version (1), and six f32 RGB means and standard deviations. Each Conv2d or
 Linear layer starts with four u16 values (input channels, output channels, kernel
 width, groups), followed by one f32 scale and one f32 bias per output (two arrays),

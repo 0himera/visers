@@ -1,3 +1,4 @@
+#![cfg(feature = "stellate")]
 //! Row-wise parity, including each of the 16 spatial tokens independently.
 use std::sync::OnceLock;
 use visers_nano::{StellateEncoder, StellateOutputs, STELLATE_BAKED_BYTES_LEN};

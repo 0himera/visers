@@ -12,13 +12,14 @@ name = "_native"
 crate-type = ["cdylib"]
 
 [features]
-default = ["simd"]
+default = ["simd", "stellate"]
 simd = ["visers-core/simd"]
+stellate = ["visers-core/stellate"]
 dim-64 = ["visers-core/dim-64"]
 dim-128 = ["visers-core/dim-128"]
 dim-256 = ["visers-core/dim-256"]
 
 [dependencies]
-visers-core = { package = "visers-nano", path = "../..", default-features = false, features = ["image-files"] }
+visers-core = { package = "visers-nano", path = "../..", default-features = false, features = ["image-files", "stellate"] }
 numpy = "0.30"
 pyo3 = { version = "0.30", features = ["abi3-py310"] }

@@ -10,14 +10,20 @@ use std::{
     time::Instant,
 };
 
+#[cfg(feature = "stellate")]
 use visers_nano::{
     image_io::{encode_files, encode_stellate_files, DecodeMode, FileEmbedding},
     NanoEncoder, StellateEncoder, StellateOutputs,
 };
+#[cfg(not(feature = "stellate"))]
+use visers_nano::{
+    image_io::{encode_files, DecodeMode, FileEmbedding},
+    NanoEncoder,
+};
 
 const USAGE: &str = "\
 Usage: nano_image [--model MODEL] [--head HEAD] [--full] [--jobs N] [--profile] [-o vectors.f32] [--] IMAGE...
-  --model      nano-v1 (default) or stellate-v1 (visers-stellate)
+  --model      nano-v1 (default) or stellate
   --head       Select z (default), z_inv, z_eq, z_style, or tokens (16×64 flattened)
   --full       Decode the full image before resizing (default: fast thumbnail decoding)
   --jobs N     Maximum concurrent files (default: available logical CPUs)
@@ -34,6 +40,7 @@ enum Head {
     Tokens,
 }
 
+#[cfg(feature = "stellate")]
 impl Head {
     fn select(self, row: &StellateOutputs) -> &[f32] {
         match self {
@@ -78,8 +85,8 @@ impl Args {
                 Some("--model") => {
                     args.stellate = match inputs.next().as_deref().and_then(|v| v.to_str()) {
                         Some("nano-v1" | "visers-nano") => false,
-                        Some("stellate-v1" | "visers-stellate") => true,
-                        _ => return Err("--model requires nano-v1 or stellate-v1".into()),
+                        Some("stellate" | "visers-stellate") => true,
+                        _ => return Err("--model requires nano-v1 or stellate".into()),
                     };
                 }
                 Some("--head") => {
@@ -114,7 +121,11 @@ impl Args {
             }
         }
         if !args.stellate && args.head != Head::Z {
-            return Err("select --model stellate-v1 to use a factored head".into());
+            return Err("select --model stellate to use a factored head".into());
+        }
+        #[cfg(not(feature = "stellate"))]
+        if args.stellate {
+            return Err("--model stellate requires the stellate Cargo feature".into());
         }
         if args.paths.is_empty() {
             return Err(USAGE.into());
@@ -170,6 +181,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         println!("{USAGE}");
         return Ok(());
     };
+    #[cfg(feature = "stellate")]
     let (batch, elapsed) = if args.stellate {
         let model = StellateEncoder::baked()?;
         let start = Instant::now();
@@ -186,6 +198,13 @@ fn run() -> Result<(), Box<dyn Error>> {
             .collect();
         (batch, elapsed)
     } else {
+        let model = NanoEncoder::baked()?;
+        let start = Instant::now();
+        let batch = encode_files(&model, &args.paths, args.mode, args.jobs);
+        (batch, start.elapsed())
+    };
+    #[cfg(not(feature = "stellate"))]
+    let (batch, elapsed) = {
         let model = NanoEncoder::baked()?;
         let start = Instant::now();
         let batch = encode_files(&model, &args.paths, args.mode, args.jobs);

@@ -4,23 +4,24 @@ default-members = ["."]
 resolver = "2"
 
 [workspace.package]
-version = "1.1.1"
+version = "1.2.0"
 repository = "https://github.com/0himera/visers"
 
 [package]
 name = "visers-nano"
 version.workspace = true
 edition = "2021"
-description = "Sub-millisecond zero-allocation CPU visual embedding engine with compile-time baked W8 Matryoshka weights"
+description = "Sub-millisecond zero-allocation CPU visual embedding engine with compile-time baked W8 weights"
 license = "Apache-2.0"
 repository.workspace = true
 
 [features]
-default = ["dim-256", "simd"]
+default = ["dim-256", "simd", "stellate"]
 dim-64 = []
 dim-128 = []
 dim-256 = []
 simd = []
+stellate = []
 image-files = [
     "dep:fast_image_resize", "dep:image", "dep:libwebp-sys", "dep:same-file",
     "dep:tempfile", "dep:thiserror", "dep:turbojpeg",
@@ -44,3 +45,8 @@ required-features = ["image-files"]
 [[example]]
 name = "nano_rgb"
 path = "examples/nano_rgb.rs"
+
+[[example]]
+name = "compare_rgb"
+path = "examples/compare_rgb.rs"
+required-features = ["stellate"]

@@ -8,18 +8,21 @@ mod orientation;
 mod resize;
 mod webp;
 
-pub use api::{
-    encode, encode_into, encode_single, encode_stellate_single, encode_stellate_with_options,
-    encode_with_options, ImageBatchError, ImageInput,
-};
-pub use batch::{encode_files, encode_stellate_files, FileEmbedding, StellateFileEmbedding};
+pub use api::{encode, encode_into, encode_single, encode_with_options, ImageBatchError, ImageInput};
+#[cfg(feature = "stellate")]
+pub use api::{encode_stellate_single, encode_stellate_with_options};
+pub use batch::{encode_files, FileEmbedding};
+#[cfg(feature = "stellate")]
+pub use batch::{encode_stellate_files, StellateFileEmbedding};
 
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::{NanoEncoder, NanoWorkspace, StellateEncoder, StellateOutputs, StellateWorkspace};
+use crate::{NanoEncoder, NanoWorkspace};
+#[cfg(feature = "stellate")]
+use crate::{StellateEncoder, StellateOutputs, StellateWorkspace};
 
 /// Select the image preprocessing used before the Nano model.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -67,6 +70,7 @@ pub struct ImagePipeline<'a> {
 }
 
 /// File and encoded-byte inference with all five Stellate outputs.
+#[cfg(feature = "stellate")]
 pub struct StellateImagePipeline<'a> {
     encoded: Vec<u8>,
     encoder: &'a StellateEncoder,
@@ -96,6 +100,7 @@ impl NanoEncoder {
     }
 }
 
+#[cfg(feature = "stellate")]
 impl StellateEncoder {
     pub fn image_pipeline(&self, mode: DecodeMode) -> StellateImagePipeline<'_> {
         StellateImagePipeline {
@@ -160,6 +165,7 @@ impl ImagePipeline<'_> {
     }
 }
 
+#[cfg(feature = "stellate")]
 impl StellateImagePipeline<'_> {
     /// Decode one path or encoded byte slice and write all heads into caller-owned storage.
     pub fn encode_into<'a>(

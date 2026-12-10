@@ -104,6 +104,7 @@ jobs:
             assets/pareto-speed-quality.png
             assets/domain-comparison.png
             assets/nano-throughput-profile.png
+            assets/stellate-capabilities.png
             "$RUNNER_TEMP"/python-dist/*.whl
             "$RUNNER_TEMP"/python-dist/*.tar.gz
           )

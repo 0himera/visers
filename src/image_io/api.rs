@@ -6,10 +6,12 @@ use std::{
     thread,
 };
 
-use super::{
-    batch::run_workers, DecodeMode, ImageError, ImagePipeline, ImageTimings, StellateImagePipeline,
-};
-use crate::{baked_encoder, Embedding, NanoEncoder, StellateOutputs, DIMENSIONS};
+use super::{batch::run_workers, DecodeMode, ImageError, ImagePipeline, ImageTimings};
+#[cfg(feature = "stellate")]
+use super::StellateImagePipeline;
+use crate::{baked_encoder, Embedding, NanoEncoder, DIMENSIONS};
+#[cfg(feature = "stellate")]
+use crate::StellateOutputs;
 
 /// One image file on disk or an encoded image in memory.
 #[derive(Clone, Copy)]
@@ -181,6 +183,7 @@ pub fn encode_with_options(
 }
 
 /// Encode a path or encoded image using the baked Stellate model and fast preprocessing.
+#[cfg(feature = "stellate")]
 pub fn encode_stellate_single<'a>(
     input: impl Into<ImageInput<'a>>,
 ) -> Result<StellateOutputs, ImageError> {
@@ -192,6 +195,7 @@ pub fn encode_stellate_single<'a>(
     Ok(out)
 }
 
+#[cfg(feature = "stellate")]
 fn with_stellate_pipeline<T>(
     model: &'static crate::StellateEncoder,
     mode: DecodeMode,
@@ -208,6 +212,7 @@ fn with_stellate_pipeline<T>(
 }
 
 /// Encode every Stellate head for a batch, preserving input order and indexed errors.
+#[cfg(feature = "stellate")]
 pub fn encode_stellate_with_options(
     inputs: &[ImageInput<'_>],
     mode: DecodeMode,

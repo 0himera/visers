@@ -4,11 +4,9 @@
 
 **Visers** is a Rust CPU inference engine for visual embeddings with native Rust and Python APIs.
 
-Both baked models take `128×128` RGB images. **Nano** produces a Matryoshka embedding. **Stellate** produces a 256D fused embedding, three normalized subspaces, and 16 spatial tokens.
-
-The Nano 256D encoder takes **0.399 ms P50** per in-memory `128×128` RGB image on one i7-8700K core. It performs zero steady-state heap allocations and embeds 489 KiB of weights. [RGB benchmark](BENCHMARKS.md#single-core-rgb-inference)
-
-Nano uses a `MobileNetV4-Conv-Small-0.50` backbone distilled from `SigLIP2 Base` with symmetric per-channel `W8` weights and a Matryoshka `256D` / `128D` / `64D` head. The Rust runtime uses hand-tuned **AVX2 + FMA** kernels, a fused RGB stem, and a **zero-allocation `NanoSpinPool`**.
+Both baked models take `128×128` RGB images and embed their W8 weights directly into the binary with zero steady-state heap allocations:
+- **Nano** (`nano-v1`, `489 KiB`): sub-millisecond (**0.400 ms P50**, `2,393 img/s` 1T / `13,155 img/s` 6T) Matryoshka `256D` / `128D` / `64D` visual embedding (`MobileNetV4-Conv-Small-0.50` distilled from `SigLIP2 Base`).
+- **Stellate** (`stellate`, `3.00 MiB`, `3.01M` params): **2.712 ms P50** (`362 img/s` 1T / `1,903 img/s` 6T) StarNet-S1 encoder returning a **384D** fused embedding, three normalized subspaces (`z_inv` 256D, `z_eq` 64D, `z_style` 64D), and **16 spatial tokens** (`16×64D`). Dual-teacher distilled (`SigLIP2 Base` + `DINOv2-Small`) with physics, camera geometry, occlusion, and photo-edit post-training.
 
 Visers approach to embedding model weights at compile time was inspired by [`flowercomputers/encoders`](https://github.com/flowercomputers/encoders).
 
@@ -66,26 +64,18 @@ Paths resolve against the process working directory. Run the examples from the V
 
 ## Visers Stellate
 
-`visers-stellate` (`stellate-v1`) runs the trained `exp3b_star_nano` StarNet-S1 backbone.
-The four residual stages produce 24, 48, 96, and 192 channels at spatial widths
-32, 16, 8, and 4. Each block gates two pointwise projections with
-`ReLU6(f1) * f2` between two biased 7×7 depthwise convolutions.
+`stellate` runs a `3.01M`-parameter StarNet-S1 backbone (`3,140,272 B` / `3.00 MiB` baked W8 payload) with four residual stages (24, 48, 96, and 192 channels at spatial widths 32, 16, 8, and 4). Each block gates two pointwise projections with `ReLU6(f1) * f2` between two biased 7×7 depthwise convolutions.
 
 | Field | Shape | Source |
 |---|---|---|
-| `z_inv` | 128 | Star projection of the final global average with a learned residual |
-| `z_eq` | 64 | MLP over four quadrants of the raw token map |
-| `z_style` | 64 | Means and population standard deviations from the first three stages |
-| `tokens` | 16 × 64 | Normalized 4×4 spatial descriptors from the final two stages and x, y, radius |
-| `z` | 256 | Concatenated subspaces scaled by √0.65, √0.175, and √0.175 |
+| `z_inv` | `256` | Star-projected semantic identity distilled from `SigLIP2 Base` + `DINOv2-Small` |
+| `z_eq` | `64` | Camera 6-DoF & 2D physics state (`MLP` over pooled token quadrants) |
+| `z_style` | `64` | Photometric/color-grading moments from stages 1–3 (`mean` + `std`) |
+| `tokens` | `16 × 64` | Normalized 4×4 spatial descriptors from stages 3–4 + `(x, y, radius)` |
+| `z` | `384` | Concatenated subspaces scaled by `√0.55`, `√0.225`, and `√0.225` |
 
 Rust exposes `encode_stellate_single_rgb`, `StellateEncoder`, and `StellateSpinPool`.
-Both pool types use the same persistent-worker implementation.
-With `image-files`, `encode_stellate_single` accepts a path or encoded bytes.
-Python exposes all five arrays through `from visers import stellate` and
-`stellate.encode_single("photo.jpg")`. The CLI accepts
-`nano_image --model stellate-v1 --head z_inv photo.jpg`. Stellate uses fixed
-output widths and a 3,017,712-byte W8 payload. [Measured latency, scaling and parity](BENCHMARKS.md#visers-stellate)
+With `image-files`, `encode_stellate_single` accepts paths or encoded bytes, and the CLI runs via `nano_image --model stellate --head z_inv photo.jpg`. Python exposes all five arrays through `from visers import stellate` and `stellate.encode_single("photo.jpg")`. Disable the default `stellate` Cargo feature (`default-features = false`) when building a Nano-only Rust binary without the 3.00 MiB payload. [Measured latency, scaling, physics & parity](BENCHMARKS.md#visers-stellate)
 
 ## Image Files
 
@@ -136,35 +126,38 @@ The bundled codecs need a C compiler and CMake. Install NASM before building on 
 
 ## Benchmarks
 
-### Retrieval Quality & Latency (`abstract-v2`, 5,940 images)
+### Retrieval Quality, Payload Weight & Latency
 
-The Visers Nano figures in the charts and retrieval table below use the published `v1.0.0` build. CPU latency uses a single thread on **Intel Core i7-8700K @ 3.70 GHz** and includes preprocessing from in-memory RGB and inference. Retrieval scores use the `abstract-v2` held-out test. See [BENCHMARKS.md](BENCHMARKS.md) for the timing corpus and CPU affinity.
+CPU latency uses a single pinned thread on **Intel Core i7-8700K @ 3.70 GHz** from in-memory RGB. Retrieval scores use strictly held-out `abstract-v2` (`5,940` images) and artist-disjoint `visers-v6` (`12,075` images), plus `Flowers102` OOD kNN-5. See [BENCHMARKS.md](BENCHMARKS.md) for full details and physics/occlusion evaluations.
 
-![Speed vs quality, per task](assets/pareto-speed-quality.png)
+![Speed, quality, and payload weight Pareto](assets/pareto-speed-quality.png)
 
-![Per-task quality and throughput vs larger models](assets/domain-comparison.png)
+![Per-domain quality, throughput, and payload footprint](assets/domain-comparison.png)
 
 ### Runtime Throughput & Per-Stage Profile
 
-![Measured CPU throughput and Visers Nano stage profile](assets/nano-throughput-profile.png)
+![Measured CPU throughput, payload footprint, and Nano stage profile](assets/nano-throughput-profile.png)
 
-### Detailed Retrieval Results
+### Physics, Occlusion & Factored Subspaces (Stellate)
 
-| Model | Backend | CPU P50 (ms) | Art Style | Art Genre | Cross-Genre | Photo (COCO) |
-|---|---|---:|---:|---:|---:|---:|
-| **Visers Nano (`W8`, `256D`)** | **Rust AVX2 · 128px** | **0.431** | **0.7686** | **0.5291** | **0.6776** | **0.4126** |
-| Visers Nano (`W8`, `256D`) | ORT FP32 · 128px | 0.537 | 0.7686 | 0.5291 | 0.6776 | 0.4126 |
-| Visers v0.2 | Rust · 128px | 1.279 | 0.6451 | 0.3724 | — | 0.2082 |
-| Visers v3 (`v0.3`) | Rust AVX2 · 128px | 1.916 | 0.6688 | 0.4107 | 0.5888 | 0.2269 |
-| CPUBone Nano | ORT FP32 · 128px | 2.222 | 0.7160 | 0.4675 | 0.6081 | 0.3982 |
-| CPUBone Nano | ORT FP32 · 224px | 5.727 | 0.7332 | 0.4883 | 0.6203 | 0.4560 |
-| CPUBone B0 | ORT FP32 · 224px | 11.475 | 0.7304 | 0.4843 | — | 0.4903 |
-| TinyCLIP 8M | ORT FP32 · 224px | 37.405 | 0.7741 | 0.5363 | — | 0.5152 |
-| MobileCLIP2-S0 | ORT FP32 · 256px | 65.803 | 0.7718 | 0.5707 | — | 0.5953 |
-| MobileCLIP2-S2 | ORT FP32 · 256px | 184.226 | 0.8019 | 0.5916 | — | 0.6274 |
-| *SigLIP2 Base (Teacher)* | *ViT-B/16 · 224px* | *—* | *0.8380* | *0.5907* | *—* | *0.6084* |
+![Physics, occlusion, and zero-diffusion transfer capabilities](assets/stellate-capabilities.png)
 
-See [BENCHMARKS.md](BENCHMARKS.md) for full `visers-v6` artist-disjoint metrics, `Flowers102` OOD linear-probe scores, and FP32-vs-Rust parity checks.
+### Detailed Retrieval & Footprint Comparison
+
+| Model | Backend | Payload Size | CPU P50 (ms) | `abstract-v2` Sel | `visers-v6` Sel | `Flowers102` kNN-5 | Art Style | Art Genre | Photo (COCO) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Visers Nano (`W8`, `256D`)** | **Rust AVX2 · 128px** | **489 KiB** | **0.400** | **0.5307** | **0.4488** | **0.3627** | **0.7686** | **0.5291** | **0.4126** |
+| **Visers Stellate (`W8`, `384D`)** | **Rust AVX2 · 128px** | **3.00 MiB** | **2.712** | **0.5834** | **0.5138** *(z_inv)* | **0.5136** *(z_inv)* | **0.8012** | **0.5632** | **0.4846** |
+| CPUBone Nano | ORT FP32 · 128px | 18.9 MiB | 2.222 | 0.4950 | 0.4110 | 0.4905 | 0.7160 | 0.4675 | 0.3982 |
+| CPUBone Nano | ORT FP32 · 224px | 18.9 MiB | 5.403 | 0.5334 | 0.4568 | 0.6084 | 0.7332 | 0.4883 | 0.4560 |
+| CPUBone B0 | ORT FP32 · 224px | 33.7 MiB | 11.475 | 0.5488 | — | — | 0.7304 | 0.4843 | 0.4903 |
+| TinyCLIP 8M | ORT FP32 · 224px | 31.7 MiB | 37.405 | 0.5852 | 0.5037 | 0.7738 | 0.7741 | 0.5363 | 0.5152 |
+| MobileCLIP2-S0 | ORT FP32 · 256px | 43.4 MiB | 65.803 | 0.6333 | 0.5721 | 0.8928 | 0.7718 | 0.5707 | 0.5953 |
+| DINOv2-Small | ORT FP32 · 224px | 22.1M params | 110.608 | 0.6006 | 0.5476 | 0.9880 | 0.7221 | 0.5383 | 0.5710 |
+| MobileCLIP2-S2 | ORT FP32 · 256px | 136.4 MiB | 184.226 | 0.6620 | 0.6003 | 0.9541 | 0.8019 | 0.5916 | 0.6274 |
+| *SigLIP2 Base (Teacher)* | *ViT-B/16 · 224px* | *93M params* | *342.926* | *0.6614* | *0.5963* | *0.9680* | *0.8380* | *0.5907* | *0.6084* |
+
+See [BENCHMARKS.md](BENCHMARKS.md) for physics/camera geometry, 40% occlusion `MaxSim` (`0.912`), zero-shot grading / CEM servoing results, and FP32-vs-Rust parity checks.
 
 ---
 
@@ -211,14 +204,17 @@ fn main() -> Result<(), &'static str> {
 
 ## Cargo Features
 
-| Nano feature | Embedding Dim | Nano `.rodata` Weights | Rust vs FP32 Max Diff |
-|---|---:|---:|---:|
-| `dim-256` *(default)* | `256` | `500,572 B` (`489 KiB`) | `8.34e-7` |
-| `dim-128` | `128` | `438,556 B` (`428 KiB`) | `8.94e-7` |
-| `dim-64` | `64` | `406,876 B` (`397 KiB`) | `8.94e-7` |
+| Cargo feature | Result | Payload Size |
+|---|---|---|
+| `dim-256` *(default)* | `256D` Nano output | `500,572 B` (`489 KiB`) |
+| `dim-128` | `128D` Nano output | `438,556 B` (`428 KiB`) |
+| `dim-64` | `64D` Nano output | `406,876 B` (`397 KiB`) |
+| `stellate` *(default)* | Enables `StellateEncoder`, `stellate` CLI/Python | `3,140,272 B` (`3.00 MiB`) |
+| `simd` *(default)* | AVX2/FMA runtime kernels with scalar fallback | — |
+| `image-files` | JPEG/PNG/WebP/GIF/BMP/PNM decoding & CLI | — |
 
 ```toml
-# Example: 64D embeddings (397 KiB baked weights)
+# Nano-only 64D build (397 KiB baked weights, omits Stellate's 3.00 MiB payload)
 visers = { package = "visers-nano", git = "https://github.com/0himera/visers", default-features = false, features = ["dim-64", "simd"] }
 ```
 

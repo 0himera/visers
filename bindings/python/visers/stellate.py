@@ -1,4 +1,4 @@
-"""Visers Stellate (stellate-v1) factored CPU image embeddings."""
+"""Visers Stellate factored CPU image embeddings."""
 from collections.abc import Iterable
 
 import numpy as np
@@ -15,7 +15,7 @@ def encode(
 ) -> dict[str, NDArray[np.float32]]:
     """Return contiguous z, z_inv, z_eq, z_style and tokens arrays in input order.
 
-    The shapes are (N, 256), (N, 128), (N, 64), (N, 64) and (N, 16, 64).
+    The shapes are (N, 384), (N, 256), (N, 64), (N, 64) and (N, 16, 64).
     Each spatial token is unit-length. Token order is row-major on the 4×4 grid.
     """
     return _native.encode_stellate(_sources(images), mode, jobs)

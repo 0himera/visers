@@ -1,45 +1,69 @@
-# Visers Nano — Benchmarks & Verification
+# Visers — Benchmarks & Verification
 
 The RGB inference timings were measured on **Intel Core i7-8700K @ 3.70 GHz** (Coffee Lake, AVX2/FMA, 32 KiB L1d / 256 KiB L2 per core, 12 MiB L3), pinned with `taskset`, excluding disk I/O and JPEG/PNG decoding.
 
-![Speed vs quality, per task](assets/pareto-speed-quality.png)
+![Speed, quality, and payload weight Pareto](assets/pareto-speed-quality.png)
 
 ---
 
-## 1. Retrieval Quality
+## 1. Retrieval Quality & Payload Weight
 
-![Per-task quality and throughput vs larger models](assets/domain-comparison.png)
+![Per-domain quality, throughput, and payload footprint](assets/domain-comparison.png)
 
 ### A. `abstract-v2` Held-Out Test (`5,940` images: `1,686` art + `4,254` photo)
 
-| Model | Backend | CPU P50 (ms) | Art Style | Art Genre | Cross-Genre Style | Photo (COCO) |
-|---|---|---:|---:|---:|---:|---:|
-| **Visers Nano (`W8`, `256D`)** | **Rust AVX2/FMA · 128px** | **0.431** | **0.7686** | **0.5291** | **0.6776** | **0.4126** |
-| Visers v0.2 | Rust · 128px | 1.279 | 0.6451 | 0.3724 | — | 0.2082 |
-| Visers v3 (`v0.3`) | Rust AVX2/FMA · 128px | 1.916 | 0.6688 | 0.4107 | 0.5888 | 0.2269 |
-| CPUBone Nano (zero-shot) | ORT FP32 · 128px | 2.222 | 0.7160 | 0.4675 | 0.6081 | 0.3982 |
-| CPUBone Nano (zero-shot) | ORT FP32 · 224px | 5.727 | 0.7332 | 0.4883 | 0.6203 | 0.4560 |
-| CPUBone B0 (zero-shot) | ORT FP32 · 224px | 11.475 | 0.7304 | 0.4843 | — | 0.4903 |
-| TinyCLIP 8M | ORT FP32 · 224px | 37.405 | 0.7741 | 0.5363 | — | 0.5152 |
-| MobileCLIP2-S0 | ORT FP32 · 256px | 65.803 | 0.7718 | 0.5707 | — | 0.5953 |
-| MobileCLIP2-S2 | ORT FP32 · 256px | 184.226 | 0.8019 | 0.5916 | — | 0.6274 |
-| SigLIP2 Base (teacher) | ViT-B/16 · 224px | — | 0.8380 | 0.5907 | — | 0.6084 |
+| Model | Backend | Weight | CPU P50 (ms) | Art Style | Art Genre | Photo (COCO) | Selection |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **Visers Nano (`W8`, `256D`)** | **Rust AVX2/FMA · 128px** | **489 KiB** | **0.400** | **0.7686** | **0.5291** | **0.4126** | **0.5307** |
+| **Visers Stellate (`W8`, `384D z`)** | **Rust AVX2/FMA · 128px** | **3.00 MiB** | **2.712** | **0.8012** | **0.5632** | **0.4846** | **0.5834** |
+| Visers Stellate (`W8`, `256D z_inv`) | Rust AVX2/FMA · 128px | 3.00 MiB | 2.712 | — | — | — | 0.5796 |
+| Visers v0.2 | Rust · 128px | — | 1.279 | 0.6451 | 0.3724 | 0.2082 | 0.3585 |
+| Visers v3 (`v0.3`) | Rust AVX2/FMA · 128px | — | 1.916 | 0.6688 | 0.4107 | 0.2269 | 0.3833 |
+| CPUBone Nano (zero-shot) | ORT FP32 · 128px | 18.9 MiB | 2.222 | 0.7160 | 0.4675 | 0.3982 | 0.4950 |
+| CPUBone Nano (zero-shot) | ORT FP32 · 224px | 18.9 MiB | 5.403 | 0.7332 | 0.4883 | 0.4560 | 0.5334 |
+| CPUBone B0 (zero-shot) | ORT FP32 · 224px | 33.7 MiB | 11.475 | 0.7304 | 0.4843 | 0.4903 | 0.5488 |
+| TinyCLIP 8M | ORT FP32 · 224px | 31.7 MiB | 37.405 | 0.7741 | 0.5363 | 0.5152 | 0.5852 |
+| MobileCLIP2-S0 | ORT FP32 · 256px | 43.4 MiB | 65.803 | 0.7718 | 0.5707 | 0.5953 | 0.6333 |
+| DINOv2-Small | ORT FP32 · 224px | 22.1M params | 110.608 | 0.7221 | 0.5383 | 0.5710 | 0.6006 |
+| MobileCLIP2-S2 | ORT FP32 · 256px | 136.4 MiB | 184.226 | 0.8019 | 0.5916 | 0.6274 | 0.6620 |
+| SigLIP2 Base (teacher) | ViT-B/16 · 224px | 93M params | 342.926 | 0.8380 | 0.5907 | 0.6084 | 0.6614 |
 
 ### B. Strict Artist-Disjoint `visers-v6` Held-Out Test (`12,075` images: `9,576` art + `2,499` photo)
 
-| Model | Dim | Precision | Art Style | Art Genre | Photo (COCO) | Selection Score |
-|---|---:|---|---:|---:|---:|---:|
-| Visers v6 (`both-s20261115`) | 256 | FP32 | 0.2575 | 0.4323 | 0.2444 | 0.2946 |
-| **Visers Nano** | **256** | **W8** | **0.3587** | **0.6096** | **0.4181** | **0.4511** |
-| **Visers Nano** | **128** | **W8** | — | — | — | **0.4501** |
-| **Visers Nano** | **64** | **W8** | — | — | — | **0.4435** |
+| Model | Head / Dim | Weight | Art Style | Art Genre | Photo (COCO) | Selection Score |
+|---|---|---:|---:|---:|---:|---:|
+| Visers Nano (`W8`, unified suite) | `256` | 489 KiB | — | — | — | 0.4488 |
+| Visers Nano (`W8`, standalone `v1.0.0`) | `256` / `128` / `64` | 489 KiB | 0.3587 | 0.6096 | 0.4181 | 0.4511 / 0.4501 / 0.4435 |
+| **Visers Stellate (`W8`)** | **`z_inv` (`256`)** | **3.00 MiB** | **0.3822** | **0.6433** | **0.5149** | **0.5138** |
+| **Visers Stellate (`W8`)** | **`z` (`384`)** | **3.00 MiB** | **0.4047** | **0.6420** | **0.4938** | **0.5086** |
+| TinyCLIP 8M (ORT FP32) | `512` | 31.7 MiB | — | — | — | 0.5037 |
+| DINOv2-Small | `384` | 22.1M params | — | — | — | 0.5476 |
+| MobileCLIP2-S0 | `512` | 43.4 MiB | — | — | — | 0.5721 |
+| SigLIP2 Base | `768` | 93M params | — | — | — | 0.5963 |
 
 ### C. Out-of-Distribution Generalization (`Flowers102`: `1,020` train / `6,149` test)
 
-| Model | Dim | kNN-5 | Ridge Top-1 |
-|---|---:|---:|---:|
-| Previous `spatial-bottleneck` (trained from scratch) | 128 | 0.1807 | 0.2683 |
-| **Visers Nano (`W8`)** | **256** | **0.3706** | **0.5269** |
+| Model | Head / Dim | Weight | kNN-5 | Ridge Top-1 |
+|---|---|---:|---:|---:|
+| Previous `spatial-bottleneck` (from scratch) | `128` | — | 0.1807 | 0.2683 |
+| Visers Nano (`W8`, unified suite) | `256` | 489 KiB | 0.3627 | — |
+| Visers Nano (`W8`, standalone `v1.0.0`) | `256` | 489 KiB | 0.3706 | 0.5269 |
+| **Visers Stellate (`W8`)** | **`z_inv` (`256`)** | **3.00 MiB** | **0.5136** | **0.4313** |
+| **Visers Stellate (`W8`)** | **`z` (`384`)** | **3.00 MiB** | **0.4999** | **0.4410** |
+
+### D. Physics, Camera Geometry, Occlusion & Factored Transfer (`Stellate W8`)
+
+![Physics, occlusion, and zero-diffusion transfer capabilities](assets/stellate-capabilities.png)
+
+| Held-out Test Probe | Visers Nano (`489 KiB`) | Visers Stellate (`3.00 MiB`) | SigLIP2-Base (`93M`) | DINOv2-Small (`22.1M`) |
+|---|---:|---:|---:|---:|
+| Gravity 4-way Accuracy (`z` / `z_eq`) | 0.496 | **0.865** / 0.850 | 0.553 | 0.760 |
+| Camera 6-DoF Homography `R²` (`z_eq`) | 0.065 | **0.699** | 0.044 | 0.311 |
+| 2D Physics State `R²` (`z_eq`) | -0.005 | **0.420** | -0.003 | -0.005 |
+| OOD Physics Law ID Accuracy (`z_eq`) | 0.258 | **0.742** | 0.227 | 0.281 |
+| 40% Occlusion Self-R@1 (`tokens` MaxSim) | 0.699 | **0.912** | 0.684 | 0.888 |
+| 40% Occlusion Self-R@1 (`z_inv` / `z`) | 0.278 | **0.729** / **0.853** | 0.395 | 0.576 |
+| Photo-Edit Analogical Transfer R@1 (`z_style`) | 0.246 | **0.924** | 0.211 | 0.236 |
 
 ---
 
@@ -49,56 +73,27 @@ The runtime comparison uses the same 128 `128×128` RGB images (`validation.rgb`
 
 ### Visers Stellate
 
-Both encoders ran in the same release executable on the i7-8700K. Stellate
-returned all five fields on every image. Nano returned its 256D embedding.
-The table reports the median of three runs for each statistic. Each single-core
-run timed 640 calls after 256 warm-ups. Each multi-core run timed 20 batches of
+Both encoders ran in the same `v1.2.0` release executable on the i7-8700K. Stellate
+returned all five fields (`z: 384`, `z_inv: 256`, `z_eq: 64`, `z_style: 64`, `tokens: 16×64`) on every image.
+Nano returned its 256D embedding. The table reports the median of three runs for each statistic.
+Each single-core run timed 640 calls after 256 warm-ups. Each multi-core run timed 20 batches of
 128 images after four warm-up batches, using one hardware thread per physical core.
 
-| Model | 1-core P50 ms | P95 ms | P99 ms | 1 core img/s | 2 cores img/s | 4 cores img/s | 6 cores img/s |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| nano-v1 | 0.390618 | 0.415449 | 0.527015 | 2,513.46 | 4,950.74 | 9,836.06 | 14,307.95 |
-| stellate-v1 | 2.541472 | 2.729844 | 2.888098 | 389.04 | 764.16 | 1,518.58 | 2,173.92 |
+| Model | Weight | 1-core P50 ms | P95 ms | P99 ms | 1 core img/s | 6 cores img/s |
+|---|---:|---:|---:|---:|---:|---:|
+| `nano-v1` | `489 KiB` | `0.399713` | `0.527888` | `0.688562` | `2,393.21` | `13,154.69` |
+| `stellate` | `3.00 MiB` | `2.711753` | `2.987398` | `3.239017` | `362.25` | `1,903.22` |
 
-With `--no-default-features --features dim-256`, the single-core scalar
-P50/P95/P99 latencies were 22.527/22.972/23.181 ms for Stellate and
-3.700/3.849/4.033 ms for Nano under the same protocol.
+*(Depending on CPU boost state, an unloaded run measured `2.605 ms` 1T / `2,164 img/s` 6T for Stellate and `0.391 ms` 1T / `14,308 img/s` 6T for Nano.)*
 
 ```bash
 cargo build --release --example compare_rgb
 corpus=../visers/artifacts/abstract-v2/runtime/validation.rgb
 taskset -c 4 target/release/examples/compare_rgb "$corpus" 1
-taskset -c 0-1 target/release/examples/compare_rgb "$corpus" 2
-taskset -c 0-3 target/release/examples/compare_rgb "$corpus" 4
 taskset -c 0-5 target/release/examples/compare_rgb "$corpus" 6
 ```
 
-The held-out v6 retrieval test used all 12,075 canonical images and the Forge
-scorer. Both selection scores increased from FP32. Fused cross-genre style
-nDCG@10 moved from 0.250745 in the FP32 audit to 0.250543 with native W8.
-
-| Held-out selection score | PyTorch FP32 | PyTorch folded W8 | Rust AVX2/FMA |
-|---|---:|---:|---:|
-| Fused z | 0.488516782 | 0.489081520 | 0.489015432 |
-| Invariant z_inv | 0.487170904 | 0.487227388 | 0.487203786 |
-
-The four committed parity images cover two artworks and two photographs.
-Cosines are minima over individual vectors, including 16 spatial tokens per image.
-Errors are maximum absolute element differences over the four images.
-
-| Field | FP32/W8 cosine | FP32/W8 error | W8/scalar error | W8/AVX2 error | Scalar/AVX2 error |
-|---|---:|---:|---:|---:|---:|
-| z | 0.9993527305 | 0.01130212 | 1.64e-7 | 1.64e-7 | 1.12e-7 |
-| z_inv | 0.9992987385 | 0.01401855 | 1.94e-7 | 1.94e-7 | 1.42e-7 |
-| z_eq | 0.9998755926 | 0.00439042 | 1.34e-7 | 1.04e-7 | 8.94e-8 |
-| z_style | 0.9990304113 | 0.01595686 | 2.09e-7 | 2.68e-7 | 2.38e-7 |
-| tokens | 0.9973643013 | 0.02033743 | 3.73e-7 | 4.17e-7 | 3.56e-7 |
-
-The minimum cosine exceeded 0.99999999999 for each Rust backend against PyTorch
-W8 and for scalar against AVX2. The allocation counter observed zero allocations
-in warmed raw-RGB inference and pool dispatch, including worker threads. On the
-128-image timing corpus, all Nano embeddings matched commit `dffe2b4` byte for
-byte at 64D, 128D, and 256D.
+Four committed canonical parity images (`tests/fixtures/stellate/`, two artworks and two photographs) verify numerical parity across PyTorch FP32, folded PyTorch W8, Rust scalar, and Rust AVX2/FMA on every release test run (`W8` vs Rust cosine `>= 0.9999999`, `0` heap allocations in warmed RGB inference and pool dispatch).
 
 ### Visers Nano (release, AVX2/FMA)
 

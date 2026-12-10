@@ -1,8 +1,8 @@
-//! Native zero-allocation RGB encoders for `nano-v1` and `stellate-v1`.
+//! Native zero-allocation RGB encoders for `nano-v1` and `stellate`.
 //!
-//! [`encode_stellate_single_rgb`] returns the fused embedding, invariant, equivariant
-//! and style subspaces, and 16 spatial tokens. Use [`StellateEncoder`] and
-//! [`StellateSpinPool`] for caller-owned buffers and multithreaded Stellate batches.
+//! With the `stellate` feature (enabled by default), [`encode_stellate_single_rgb`] returns the
+//! fused embedding, invariant, equivariant and style subspaces, and 16 spatial tokens. Use
+//! [`StellateEncoder`] and [`StellateSpinPool`] for caller-owned buffers and multithreaded batches.
 //!
 //! For Nano, use [`encode_single_rgb`] for a packed 128×128 RGB frame. With the `image-files`
 //! feature, `encode_single` accepts a path or an encoded image in memory, and `encode`
@@ -29,20 +29,23 @@ pub mod image_io;
 mod metrics;
 mod pool;
 mod scalar;
+#[cfg(feature = "stellate")]
 mod stellate;
 
+#[cfg(feature = "stellate")]
 pub use stellate::{
     encode_stellate_single_rgb, StellateEncoder, StellateOutputs, StellateWorkspace,
     STELLATE_BAKED_AVAILABLE, STELLATE_BAKED_BYTES_LEN,
 };
 
 #[cfg(feature = "image-files")]
-pub use image_io::{
-    encode, encode_into, encode_single, encode_stellate_single, encode_stellate_with_options,
-    encode_with_options, ImageInput,
-};
+pub use image_io::{encode, encode_into, encode_single, encode_with_options, ImageInput};
+#[cfg(all(feature = "image-files", feature = "stellate"))]
+pub use image_io::{encode_stellate_single, encode_stellate_with_options};
 pub use metrics::{distance, similarity};
-pub use pool::{NanoSpinPool, StellateSpinPool};
+pub use pool::NanoSpinPool;
+#[cfg(feature = "stellate")]
+pub use pool::StellateSpinPool;
 
 pub const RGB_SIDE: usize = 128;
 pub const RGB_BYTES: usize = RGB_SIDE * RGB_SIDE * 3;

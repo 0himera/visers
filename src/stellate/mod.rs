@@ -12,7 +12,7 @@ use scalar::Scalar;
 
 include!(concat!(env!("OUT_DIR"), "/stellate_model.rs"));
 
-/// Size of the baked, unsliced stellate-v1 model in bytes.
+/// Size of the baked, unsliced stellate model in bytes.
 pub const STELLATE_BAKED_BYTES_LEN: usize = STELLATE_BAKED_BYTES.0.len();
 
 /// Whether the Stellate weights were present at build time.
@@ -105,7 +105,7 @@ trait Kernels {
 impl StellateEncoder {
     pub fn baked() -> Result<Self, &'static str> {
         if !STELLATE_BAKED_AVAILABLE {
-            return Err("stellate_v1.bin was not baked at build time");
+            return Err("stellate_v2.bin was not baked at build time");
         }
         Self::from_bytes(&STELLATE_BAKED_BYTES.0)
     }
@@ -136,7 +136,7 @@ impl StellateEncoder {
         #[cfg(all(feature = "simd", target_arch = "x86_64"))]
         if self.use_avx2 {
             if rgb.len() != RGB_BYTES {
-                return Err("stellate-v1 expects 128x128x3 RGB bytes");
+                return Err("stellate expects 128x128x3 RGB bytes");
             }
             // SAFETY: from_bytes checked CPU support and validated the complete graph.
             let _guard = unsafe { crate::avx2::FtzDazGuard::new() };
@@ -154,7 +154,7 @@ impl StellateEncoder {
         out: &mut StellateOutputs,
     ) -> Result<(), &'static str> {
         if rgb.len() != RGB_BYTES {
-            return Err("stellate-v1 expects 128x128x3 RGB bytes");
+            return Err("stellate expects 128x128x3 RGB bytes");
         }
         self.run::<Scalar>(rgb, ws, out);
         Ok(())

@@ -130,7 +130,7 @@ def verify_retrieval(source, models, include_native):
         from visers import stellate
 
         # P6 transports the canonical bytes losslessly through the installed wheel.
-        embeddings = {k: np.empty((len(ids), d), np.float32) for k, d in (("z", 256), ("z_inv", 128))}
+        embeddings = {k: np.empty((len(ids), d), np.float32) for k, d in (("z", 384), ("z_inv", 256))}
         for start in range(0, len(ids), 256):
             chunk = ids[start:start + 256]
             frames = [b"P6\n128 128\n255\n" + rgb[i].tobytes() for i in chunk]

@@ -1,3 +1,4 @@
+#![cfg(feature = "stellate")]
 //! Count allocations across all participants, including the persistent workers.
 use std::{
     alloc::{GlobalAlloc, Layout, System},

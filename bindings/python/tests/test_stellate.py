@@ -52,7 +52,7 @@ class TestStellate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             dest = Path(directory) / "field.bin"
             for key, expected in outputs.items():
-                subprocess.run([*command, "--model", "stellate-v1", "--head", key, "-o", dest, image],
+                subprocess.run([*command, "--model", "stellate", "--head", key, "-o", dest, image],
                                cwd=FIXTURES.parents[2], check=True)
                 np.testing.assert_array_equal(np.fromfile(dest, "<f4").reshape(expected.shape), expected)
 

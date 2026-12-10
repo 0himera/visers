@@ -3,9 +3,9 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering}
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
-use crate::{
-    NanoEncoder, NanoWorkspace, StellateEncoder, StellateOutputs, StellateWorkspace, RGB_BYTES,
-};
+use crate::{NanoEncoder, NanoWorkspace, RGB_BYTES};
+#[cfg(feature = "stellate")]
+use crate::{StellateEncoder, StellateOutputs, StellateWorkspace};
 
 // A worker owns one workspace. Each claimed image owns exactly stride() items
 // in the borrowed output slice (floats for Nano, a whole factored row for Stellate).
@@ -50,10 +50,11 @@ impl PoolModel for NanoEncoder {
     }
 }
 
+#[cfg(feature = "stellate")]
 impl PoolModel for StellateEncoder {
     type Workspace = StellateWorkspace;
     type Item = StellateOutputs;
-    const RGB_ERROR: &'static str = "stellate-v1 expects 128x128x3 RGB bytes";
+    const RGB_ERROR: &'static str = "stellate expects 128x128x3 RGB bytes";
     fn workspace(&self) -> StellateWorkspace {
         self.workspace()
     }
@@ -287,9 +288,11 @@ impl NanoSpinPool {
     }
 }
 
-/// The same persistent spin pool with one complete stellate-v1 output per image.
+/// The same persistent spin pool with one complete stellate output per image.
+#[cfg(feature = "stellate")]
 pub struct StellateSpinPool(SpinPool<StellateEncoder>);
 
+#[cfg(feature = "stellate")]
 impl StellateSpinPool {
     /// Start a pool with `threads` participants, including the calling thread.
     pub fn new(encoder: Arc<StellateEncoder>, threads: usize) -> Self {

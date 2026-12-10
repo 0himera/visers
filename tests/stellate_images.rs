@@ -1,4 +1,4 @@
-#![cfg(feature = "image-files")]
+#![cfg(all(feature = "image-files", feature = "stellate"))]
 
 use std::{num::NonZeroUsize, path::Path, process::Command};
 use visers_nano::{
@@ -65,7 +65,7 @@ fn cli_writes_selected_head_in_token_order() {
     assert_eq!(bytes, flat);
 
     let result = Command::new(env!("CARGO_BIN_EXE_nano_image"))
-        .args(["--model", "stellate-v1", PATH])
+        .args(["--model", "stellate", PATH])
         .output()
         .unwrap();
     assert!(result.status.success());

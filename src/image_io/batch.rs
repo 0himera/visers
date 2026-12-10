@@ -1,7 +1,9 @@
 use std::{num::NonZeroUsize, path::Path, sync::Mutex, thread};
 
 use super::{DecodeMode, ImageError, ImageTimings};
-use crate::{NanoEncoder, StellateEncoder, StellateOutputs};
+use crate::NanoEncoder;
+#[cfg(feature = "stellate")]
+use crate::{StellateEncoder, StellateOutputs};
 
 #[derive(Debug)]
 pub struct FileEmbedding {
@@ -10,6 +12,7 @@ pub struct FileEmbedding {
 }
 
 /// Factored Stellate outputs and the file pipeline’s per-stage timings.
+#[cfg(feature = "stellate")]
 #[derive(Debug)]
 pub struct StellateFileEmbedding {
     pub embedding: StellateOutputs,
@@ -35,6 +38,7 @@ pub fn encode_files<P: AsRef<Path> + Sync>(
 }
 
 /// Encode files through independent pipelines and return every Stellate head and stage timing.
+#[cfg(feature = "stellate")]
 pub fn encode_stellate_files<P: AsRef<Path> + Sync>(
     encoder: &StellateEncoder,
     paths: &[P],

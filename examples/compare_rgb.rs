@@ -61,7 +61,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let star = Arc::new(StellateEncoder::baked()?);
     let (mut nws, mut sws) = (nano.workspace(), star.workspace());
     println!(
-        "nano-v1 {}D {} / stellate-v1 all heads {}",
+        "nano-v1 {}D {} / stellate all heads {}",
         nano.embedding_dim(),
         nano.backend(),
         star.backend()
@@ -73,7 +73,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             black_box(&row);
         });
         let mut row = StellateOutputs::default();
-        latency("stellate-v1", &images, |rgb| {
+        latency("stellate", &images, |rgb| {
             star.encode_rgb(rgb, &mut sws, &mut row).unwrap();
             black_box(&row);
         });
@@ -88,7 +88,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         let pool = StellateSpinPool::new(star, threads);
         let mut rows = vec![StellateOutputs::default(); images.len()];
-        throughput("stellate-v1", images.len(), threads, || {
+        throughput("stellate", images.len(), threads, || {
             pool.encode_batch(&images, &mut sws, &mut rows).unwrap();
             black_box(&rows);
         });
